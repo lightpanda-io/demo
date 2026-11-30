@@ -1,0 +1,99 @@
+<!doctype html>
+<html><head><title>perf: flex</title>
+<script src="../common.js"></script>
+<style>
+  .mail { display: flex; gap: 8px; }
+  .mail .icon { width: 24px; flex: none; }
+  .mail .subject { flex: 1; min-width: 0; }
+  .row { display: flex; }
+  .col { flex: 1 0 0%; }
+  #strip { display: flex; width: 1200px; }
+  #strip > * { flex: 1; }
+  #strip .wide { width: 200px; height: 1px; }
+  #shell { display: flex; height: 400px; }
+  #shell > nav { width: 240px; }
+  #shell > main { flex: 1; display: flex; }
+  #shell > main > section { flex: 1; }
+</style>
+</head><body>
+<div id="inbox"></div>
+<div id="cols"></div>
+<div id="strip"></div>
+<div id="shell"><nav>nav</nav><main></main></div>
+<script>
+// Growing flex items with a zero basis, as sites write them: an inbox whose
+// rows are [icon][subject flex:1][date], Bootstrap-style `.col` rows
+// (flex: 1 0 0%), one wide strip of `flex: 1` items where some items'
+// content is wider than their share (their minimum takes space from the
+// others), and an app shell of nested `flex: 1` panes. Each item's width
+// reads its row's other items, so a per-item walk of the row turns a pass
+// over a wide row quadratic.
+(async () => {
+  const inbox = document.getElementById('inbox');
+  for (let i = 0; i < 2000; i++) {
+    const m = document.createElement('div');
+    m.className = 'mail';
+    m.innerHTML = '<span class="icon">*</span><div class="subject">Subject line number ' + i + '</div><time>Nov ' + (i % 30 + 1) + '</time>';
+    inbox.appendChild(m);
+  }
+
+  const cols = document.getElementById('cols');
+  for (let i = 0; i < 300; i++) {
+    const r = document.createElement('div');
+    r.className = 'row';
+    let html = '';
+    for (let j = 0, n = 3 + (i % 4); j < n; j++) html += '<div class="col"><p>cell ' + i + '.' + j + '</p></div>';
+    r.innerHTML = html;
+    cols.appendChild(r);
+  }
+
+  const strip = document.getElementById('strip');
+  for (let i = 0; i < 200; i++) {
+    const t = document.createElement('div');
+    if (i % 10 === 0) t.innerHTML = '<div class="wide"></div>';
+    else t.textContent = 't' + i;
+    strip.appendChild(t);
+  }
+
+  const main = document.querySelector('#shell > main');
+  for (let i = 0; i < 4; i++) {
+    const s = document.createElement('section');
+    s.innerHTML = '<div class="row"><div class="col">a</div><div class="col">b</div></div>';
+    main.appendChild(s);
+  }
+
+  // ?only=<step> runs one step: inbox, cols, strip, shell (cold and warm
+  // passes over that part), resize, column.
+  const only = new URLSearchParams(location.search).get('only');
+  const runs = (step) => only === null || only === step;
+  const all = Array.from(document.getElementsByTagName('*'));
+  let sink = 0;
+
+  // Cold pass in document order, then the same pass again.
+  const parts = { inbox: 'inbox', cols: 'cols', strip: 'strip', shell: 'shell' };
+  const pass = only === null ? all : (parts[only] ? Array.from(document.getElementById(parts[only]).getElementsByTagName('*')) : []);
+  for (const el of pass) sink += el.getBoundingClientRect().width;
+  for (const el of pass) sink += el.getBoundingClientRect().width;
+
+  // The strip resizes: every item's share changes. Read every item each time.
+  const items = Array.from(strip.children);
+  for (let i = 0; runs('resize') && i < 20; i++) {
+    strip.style.width = (1000 + i * 20) + 'px';
+    for (const el of items) sink += el.getBoundingClientRect().width;
+  }
+
+  // A column appears and goes in a few rows: that row's columns re-share.
+  const rows = cols.children;
+  for (let i = 0; runs('column') && i < 100; i++) {
+    const r = rows[i * 3];
+    const c = r.appendChild(document.createElement('div'));
+    c.className = 'col';
+    for (const el of r.children) sink += el.getBoundingClientRect().width;
+    c.remove();
+    sink += r.lastElementChild.getBoundingClientRect().width;
+  }
+
+  window.__resolve({ n: all.length, strip: items.length, sink: Math.round(sink) });
+})();
+</script>
+</body></html>

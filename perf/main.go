@@ -75,6 +75,7 @@ var scenarios = []scenario{
 	{name: "gbcr", iters: 2, gate: gateInstructions},
 	{name: "observed", iters: 2, gate: gateInstructions},
 	{name: "grid", iters: 2, gate: gateInstructions},
+	{name: "flex", iters: 2, gate: gateInstructions},
 	{name: "positioned", iters: 2, gate: gateInstructions},
 	{name: "vars", iters: 2, gate: gateInstructions},
 	{name: "dom", iters: 2, gate: gateInstructions},
