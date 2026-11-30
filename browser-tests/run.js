@@ -166,6 +166,10 @@ if (tests.length === 0) {
 const browser = await connect();
 const context = await browser.createBrowserContext();
 const page = await context.newPage();
+// alert/confirm/prompt block until answered. Dismissing returns what
+// Lightpanda does headless: undefined, false, null. A dismissed beforeunload
+// would cancel the next fixture's navigation, so accept that one.
+page.on('dialog', (dialog) => dialog.type() === 'beforeunload' ? dialog.accept() : dialog.dismiss());
 // testing.js otherwise calls assertOk on load itself, which would run
 // the testing.onload callbacks a second time.
 await page.evaluateOnNewDocument(() => { window.__lp_external_runner = true; });
