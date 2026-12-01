@@ -224,6 +224,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		{Bin: "node", Args: []string{"puppeteer/bidi/click.js"}},
 		{Bin: "node", Args: []string{"puppeteer/bidi/magic8ball.js"}, Env: []string{"RUNS=5"}},
 		{Bin: "node", Args: []string{"puppeteer/bidi/lp-dump.js"}},
+		{Bin: "node", Args: []string{"puppeteer/bidi/intercept.js"}},
 		{Bin: "node", Args: []string{"puppeteer/cache.js"}},
 		{Bin: "node", Args: []string{"puppeteer/cache-disable.js"}},
 		{Bin: "node", Args: []string{"puppeteer/cache-vary.js"}},
@@ -253,7 +254,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		{Bin: "node", Args: []string{"selenium/bidi/demo.js"}, Env: []string{"URL=http://127.0.0.1:1234/campfire-commerce/"}},
 		{Bin: "node", Args: []string{"selenium/bidi/cdp.js"}, Env: []string{"RUNS=2"}},
 		{Bin: "node", Args: []string{"selenium/bidi/lp-dump.js"}, Env: []string{"URL=http://127.0.0.1:1234/campfire-commerce/"}},
-		{Bin: "node", Args: []string{"selenium/bidi/lp-dump.js"}},
+		{Bin: "node", Args: []string{"selenium/bidi/intercept.js"}},
 		// the same two over the HTTP session, with no websocket at all
 		{Bin: "node", Args: []string{"selenium/http/demo.js"}, Env: []string{"URL=http://127.0.0.1:1234/campfire-commerce/"}},
 		{Bin: "node", Args: []string{"selenium/http/mouse_buttons.js"}},
