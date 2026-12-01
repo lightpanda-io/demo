@@ -1,0 +1,205 @@
+// Copyright 2023-2026 Lightpanda (Selecy SAS)
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+'use strict'
+
+// network.beforeRequestSent over BiDi, then request interception:
+// network.addIntercept, network.continueRequest and network.failRequest.
+//
+// The events are read from bidi.on(), which hands over the raw event params.
+// selenium's hand-written Network class (selenium-webdriver/bidi/network.js)
+// isn't used: it only recognizes a beforeRequestSent event by its `initiator`
+// field, which the spec made optional and Lightpanda doesn't send.
+import assert from 'assert';
+import { Builder, Browser, Capabilities } from 'selenium-webdriver';
+import { BrowsingContext } from 'selenium-webdriver/bidi/generated/browsing_context.js';
+import { Network } from 'selenium-webdriver/bidi/generated/network.js';
+import { Script } from 'selenium-webdriver/bidi/generated/script.js';
+import { Storage } from 'selenium-webdriver/bidi/generated/storage.js';
+
+// WebDriver server url.
+const serverURL = process.env.WEBDRIVER_URL ? process.env.WEBDRIVER_URL : 'http://127.0.0.1:9222';
+
+const baseURL = process.env.BASE_URL ? process.env.BASE_URL : 'http://127.0.0.1:1234';
+const url = baseURL + '/campfire-commerce/';
+
+// Lightpanda answers to any browserName; a real driver does not, so let the
+// caller name it: BROWSER=firefox runs this against geckodriver.
+const browserName = process.env.BROWSER ? process.env.BROWSER : Browser.CHROME;
+
+const capabilities = new Capabilities();
+capabilities.setBrowserName(browserName);
+capabilities.set('webSocketUrl', true);
+
+const driver = await new Builder()
+  .usingServer(serverURL)
+  .withCapabilities(capabilities)
+  .build();
+
+try {
+  const bidi = await driver.getBidi();
+  await bidi.waitForConnection();
+
+  const browsingContext = await BrowsingContext.create(driver);
+  const network = await Network.create(driver);
+  const script = await Script.create(driver);
+  const storage = await Storage.create(driver);
+
+  // A cookie set before the page loads goes out with every request to
+  // the same host.
+  const host = new URL(url).hostname;
+  await storage.setCookie({
+    cookie: { name: 'lp', value: { type: 'string', value: 'panda' }, domain: host },
+  });
+
+  const events = [];
+  bidi.on('network.beforeRequestSent', params => events.push(params));
+  await bidi.subscribe('network.beforeRequestSent');
+
+  await driver.get(url);
+
+  // The session's top-level browsing context, the page driver.get loaded.
+  const { contexts } = await browsingContext.getTree({});
+  const context = contexts[0].context;
+
+  // Evaluates `expression` in the page until it's true.
+  async function waitFor(expression, what) {
+    const deadline = Date.now() + 5000;
+    for (;;) {
+      const res = await script.evaluate({ expression, target: { context }, awaitPromise: false });
+      if (res.result.value === true) return;
+      if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+  }
+
+  // The page loads its product details with an XHR and its reviews with a
+  // fetch. Both can land after `load`, so wait for what they fill in.
+  await waitFor("document.querySelectorAll('#product-reviews > div').length > 0 && document.querySelector('#product-price').textContent.length > 0", 'the product details');
+
+  function find(path) {
+    const event = events.find(e => e.request.url === url + path);
+    assert.ok(event, `no beforeRequestSent for ${url + path}, got: ${events.map(e => e.request.url).join(', ')}`);
+    return event;
+  }
+
+  function header(event, name) {
+    const h = event.request.headers.find(h => h.name.toLowerCase() === name);
+    return h ? h.value.value : undefined;
+  }
+
+  // Fields every event has.
+  for (const e of events) {
+    const what = e.request.url;
+    assert.strictEqual(e.context, context, `${what}: wrong context`);
+    assert.strictEqual(e.isBlocked, false, `${what}: is blocked`);
+    assert.strictEqual(e.redirectCount, 0, `${what}: wrong redirect count`);
+    assert.strictEqual(typeof e.timestamp, 'number', `${what}: no timestamp`);
+    assert.strictEqual(typeof e.request.request, 'string', `${what}: no request id`);
+    assert.strictEqual(typeof e.request.timings, 'object', `${what}: no timings`);
+  }
+
+  // The page itself: the only event tied to a navigation.
+  const doc = find('');
+  assert.strictEqual(doc.request.method, 'GET');
+  assert.strictEqual(typeof doc.navigation, 'string', 'the document request has no navigation');
+  assert.strictEqual(doc.request.destination, 'document');
+  assert.strictEqual(doc.request.bodySize, null, 'a GET has no body');
+
+  // The script and the two JSON files it loads.
+  const js = find('script.js');
+  assert.strictEqual(js.navigation, null, 'script.js: has a navigation');
+  assert.strictEqual(js.request.destination, 'script');
+
+  for (const path of ['json/product.json', 'json/reviews.json']) {
+    const e = find(path);
+    assert.strictEqual(e.navigation, null, `${path}: has a navigation`);
+    assert.strictEqual(e.request.method, 'GET', `${path}: wrong method`);
+  }
+
+  // The cookie is listed and sent in the Cookie header.
+  for (const e of [doc, js, find('json/product.json')]) {
+    const what = e.request.url;
+    const cookie = e.request.cookies.find(c => c.name === 'lp');
+    assert.ok(cookie, `${what}: cookie not listed`);
+    assert.deepStrictEqual(cookie.value, { type: 'string', value: 'panda' }, `${what}: wrong cookie value`);
+    assert.ok((header(e, 'cookie') ?? '').includes('lp=panda'), `${what}: no Cookie header`);
+  }
+
+  // Each request has its own id.
+  const ids = new Set(events.map(e => e.request.request));
+  assert.strictEqual(ids.size, events.length, 'two requests share an id');
+
+  console.log('beforeRequestSent events:', events.length);
+
+  // Request interception. An intercept on the two JSON files blocks them at
+  // beforeRequestSent: the product details are continued with an extra
+  // header, the reviews are failed.
+  const { intercept } = await network.addIntercept({
+    phases: ['beforeRequestSent'],
+    urlPatterns: [
+      { type: 'pattern', pathname: '/campfire-commerce/json/product.json' },
+      { type: 'string', pattern: url + 'json/reviews.json' },
+    ],
+  });
+
+  const blocked = [];
+  const fetchErrors = [];
+  bidi.on('network.fetchError', params => fetchErrors.push(params));
+  await bidi.subscribe('network.fetchError');
+  bidi.on('network.beforeRequestSent', async params => {
+    if (!params.isBlocked) return;
+    blocked.push(params);
+    const request = params.request.request;
+    if (params.request.url === url + 'json/reviews.json') {
+      await network.failRequest({ request });
+    } else {
+      const headers = [...params.request.headers, { name: 'x-lightpanda', value: { type: 'string', value: 'intercepted' } }];
+      await network.continueRequest({ request, headers });
+    }
+  });
+
+  await driver.get(url);
+
+  // The continued XHR fills in the price, the failed fetch reports
+  // net::ERR_FAILED.
+  await waitFor("document.querySelector('#product-price').textContent.length > 0", 'the product price');
+  const deadline = Date.now() + 5000;
+  while (!fetchErrors.some(e => e.request.url === url + 'json/reviews.json')) {
+    if (Date.now() > deadline) throw new Error('timed out waiting for the reviews fetchError');
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
+  const reviewsError = fetchErrors.find(e => e.request.url === url + 'json/reviews.json');
+  assert.strictEqual(reviewsError.errorText, 'net::ERR_FAILED');
+  assert.strictEqual(reviewsError.isBlocked, false);
+
+  const reviews = await script.evaluate({
+    expression: "document.querySelectorAll('#product-reviews > div').length",
+    target: { context },
+    awaitPromise: false,
+  });
+  assert.strictEqual(reviews.result.value, 0, 'the failed reviews were rendered');
+
+  // Only the two JSON files were blocked, by our intercept.
+  assert.deepStrictEqual(blocked.map(e => e.request.url).sort(), [url + 'json/product.json', url + 'json/reviews.json']);
+  for (const e of blocked) {
+    assert.deepStrictEqual(e.intercepts, [intercept], `${e.request.url}: wrong intercepts`);
+  }
+
+  await network.removeIntercept({ intercept });
+  console.log('blocked requests:', blocked.length);
+
+  bidi.close();
+} finally {
+  await driver.quit();
+}
