@@ -166,6 +166,10 @@ if (tests.length === 0) {
 const browser = await connect();
 const context = await browser.createBrowserContext();
 const page = await context.newPage();
+
+const browserSession = await browser.target().createCDPSession();
+const pageSession = await page.createCDPSession();
+const FIXTURE_ORIGINS = ['http://127.0.0.1:9582', 'http://localhost:9582'];
 // alert/confirm/prompt block until answered. Dismissing returns what
 // Lightpanda does headless: undefined, false, null. A dismissed beforeunload
 // would cancel the next fixture's navigation, so accept that one.
@@ -182,6 +186,15 @@ for (const { rel, tagged, skipped: reason, uses_onload } of tests) {
     continue;
   }
   const name = tagged ? rel : `${rel} (untagged)`;
+  for (const origin of FIXTURE_ORIGINS) {
+    // Fixtures share one context, so per-origin state outlives them, reset it.
+    await pageSession.send('Storage.clearDataForOrigin', { origin, storageTypes: 'all' });
+  }
+  await browserSession.send('Browser.setPermission', {
+    browserContextId: context.id,
+    permission: { name: 'geolocation' },
+    setting: 'prompt',
+  });
   const result = await runTest(page, rel, uses_onload);
   await closeOtherPages(context, page);
   if (result.ok) {
