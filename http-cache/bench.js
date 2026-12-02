@@ -22,7 +22,7 @@
 //
 // Usage:
 //   go runner/main.go -serve
-//   RUNS=20 node http-cache/bench2.js
+//   RUNS=20 node http-cache/bench.js
 //
 // Env:
 //   BASE_URL        default http://127.0.0.1:1234
@@ -40,8 +40,8 @@ const concurrency = process.env.CONCURRENCY
   : 15;
 
 const scenarios = [
-  { name: "script", path: "/caching/simple.html" },
-  { name: "img", path: "/caching/simple-img.html" },
+  { name: "script", path: "/caching/simple.html", resource: "simple.js" },
+  { name: "img", path: "/caching/simple-img.html", resource: "simple.png" },
 ];
 
 function stats(values) {
@@ -85,6 +85,20 @@ function collectEntries() {
     loadEventEnd: e.loadEventEnd,
   });
   return all.map(toPlain);
+}
+
+// Request time for a named sub-resource (e.g. "simple.js"): responseEnd -
+// requestStart, so it covers both the cache lookup/network wait and the
+// body transfer, not just time-to-first-byte. Only valid for comparing
+// the same cache-state (warm vs warm, cold vs cold) across builds — a
+// cache hit collapses requestStart to startTime (no connection phase to
+// measure), so comparing a cold run's requestStart (post-connect) against
+// a warm run's requestStart (pre-connect) is not apples to apples.
+function resourceTiming(entries, resourceName) {
+  const r = entries.find(
+    (e) => e.entryType === "resource" && e.name.endsWith(resourceName),
+  );
+  return r ? r.responseEnd - r.requestStart : null;
 }
 
 // Derives phase breakdown (ms) from a navigation entry: dns, connect,
@@ -172,6 +186,17 @@ async function runScenario(browser, scenario) {
   const coldStats = stats(cold.map((r) => r.durationMs));
   const warmStats = stats(warm.map((r) => r.durationMs));
 
+  const coldResourceStats = stats(
+    cold
+      .map((r) => resourceTiming(r.entries, scenario.resource))
+      .filter((v) => v !== null),
+  );
+  const warmResourceStats = stats(
+    warm
+      .map((r) => resourceTiming(r.entries, scenario.resource))
+      .filter((v) => v !== null),
+  );
+
   const phaseStats = (runsArr, phase) =>
     stats(runsArr.map((r) => r.navPhases?.[phase] ?? 0));
   const phases = ["dns", "connect", "ttfb", "download", "postLoad"];
@@ -182,6 +207,12 @@ async function runScenario(browser, scenario) {
     "speedup (cold avg / warm avg):",
     (coldStats.avg / warmStats.avg).toFixed(2) + "x",
   );
+
+  console.log(
+    `${scenario.resource} request time (responseEnd - requestStart), ms:`,
+  );
+  console.log("  cold:", coldResourceStats);
+  console.log("  warm:", warmResourceStats);
 
   console.log("navigation phase breakdown (avg ms):");
   for (const phase of phases) {
@@ -269,6 +300,17 @@ async function runParallelScenario(browser, scenario) {
     warm.flatMap((b) => b.results.map((r) => r.durationMs)),
   );
 
+  const coldResourceStats = stats(
+    cold
+      .flatMap((b) => b.results.map((r) => resourceTiming(r.entries, scenario.resource)))
+      .filter((v) => v !== null),
+  );
+  const warmResourceStats = stats(
+    warm
+      .flatMap((b) => b.results.map((r) => resourceTiming(r.entries, scenario.resource)))
+      .filter((v) => v !== null),
+  );
+
   console.log(
     `cold batch (${concurrency} concurrent navigations after clear), ms:`,
     coldBatchStats,
@@ -283,6 +325,11 @@ async function runParallelScenario(browser, scenario) {
   );
   console.log("cold per-request duration, ms:", coldReqStats);
   console.log("warm per-request duration, ms:", warmReqStats);
+  console.log(
+    `${scenario.resource} request time (responseEnd - requestStart), ms:`,
+  );
+  console.log("  cold:", coldResourceStats);
+  console.log("  warm:", warmResourceStats);
 
   return { target, concurrency, cold, warm };
 }
@@ -300,6 +347,7 @@ async function runParallelScenario(browser, scenario) {
   results.parallel = await runParallelScenario(browser, {
     name: "parallel",
     path: "/caching/simple.html",
+    resource: "simple.js",
   });
 
   await browser.disconnect();
