@@ -94,6 +94,11 @@ const scenarios = {
     check(res.n === 11249 && res.strip === 200, 'unexpected flex result', res);
     return res;
   },
+  wrap: async (page) => {
+    const res = await perfPage(page, '/perf/wrap/');
+    check(res.n === 4260 && res.cards === 800, 'unexpected wrap result', res);
+    return res;
+  },
   // covered (hits landing in the fixed inset:0 modal) follows how real the
   // layout is, so it's reported, not checked.
   positioned: async (page) => {
