@@ -1,0 +1,95 @@
+<!doctype html>
+<html><head><title>perf: wrap</title>
+<script src="../common.js"></script>
+<style>
+  #grid { display: flex; flex-wrap: wrap; gap: 16px; width: 1200px; }
+  .card { width: 220px; }
+  .card .img { height: 140px; }
+  .row { display: flex; flex-wrap: wrap; margin: 0 -12px; }
+  .row > * { padding: 0 12px; flex-shrink: 0; width: 100%; }
+  .col-6 { flex: 0 0 auto; width: 50%; }
+  .col-4 { flex: 0 0 auto; width: 33.333%; }
+  #tags { display: flex; flex-wrap: wrap; gap: 4px 6px; width: 600px; }
+  #tags > span { padding: 2px 6px; }
+</style>
+</head><body>
+<div id="grid"></div>
+<div id="page"></div>
+<div id="tags"></div>
+<script>
+// Rows that wrap, as sites write them: a product grid of fixed-width cards
+// whose heights follow their text (items on one line stretch to the
+// tallest), Bootstrap `.row` (flex-wrap) with stacked and side-by-side
+// columns, and a tag cloud of text chips. Each item's line, top and
+// stretched height depend on the items before it in its row, so a per-item
+// walk of the row turns a pass over a wide row quadratic.
+(async () => {
+  const grid = document.getElementById('grid');
+  const card = (i) => {
+    const c = document.createElement('div');
+    c.className = 'card';
+    c.innerHTML = '<div class="img"></div><p>Product ' + i + '</p>' + (i % 3 === 0 ? '<p>On sale</p>' : '');
+    return c;
+  };
+  for (let i = 0; i < 600; i++) grid.appendChild(card(i));
+
+  const page = document.getElementById('page');
+  for (let i = 0; i < 150; i++) {
+    const r = document.createElement('div');
+    r.className = 'row';
+    const kind = ['col-12', 'col-6', 'col-4'][i % 3];
+    let html = '';
+    for (let j = 0; j < 6; j++) html += '<div class="' + kind + '"><p>cell ' + i + '.' + j + '</p></div>';
+    r.innerHTML = html;
+    page.appendChild(r);
+  }
+
+  const tags = document.getElementById('tags');
+  for (let i = 0; i < 300; i++) {
+    const s = document.createElement('span');
+    s.textContent = 'tag' + 'x'.repeat(i % 7) + i;
+    tags.appendChild(s);
+  }
+
+  // ?only=<step> runs one step: grid, page, tags (cold and warm passes over
+  // that part), append, resize, observe.
+  const only = new URLSearchParams(location.search).get('only');
+  const runs = (step) => only === null || only === step;
+  const all = Array.from(document.getElementsByTagName('*'));
+  let sink = 0;
+
+  const parts = { grid: 'grid', page: 'page', tags: 'tags' };
+  const pass = only === null ? all : (parts[only] ? Array.from(document.getElementById(parts[only]).getElementsByTagName('*')) : []);
+  for (const el of pass) { const r = el.getBoundingClientRect(); sink += r.top + r.height; }
+  for (const el of pass) { const r = el.getBoundingClientRect(); sink += r.top + r.height; }
+
+  // Infinite scroll: a page of cards appended, the new ones measured.
+  for (let p = 0; runs('append') && p < 5; p++) {
+    const added = [];
+    for (let i = 0; i < 40; i++) added.push(grid.appendChild(card(600 + p * 40 + i)));
+    for (const el of added) sink += el.getBoundingClientRect().top;
+  }
+
+  // The grid resizes: every card's line changes. Read every card each time.
+  const cards = Array.from(grid.children);
+  for (let i = 0; runs('resize') && i < 5; i++) {
+    grid.style.width = (900 + i * 100) + 'px';
+    for (const el of cards) sink += el.getBoundingClientRect().left;
+  }
+
+  // A lazy loader watching every card.
+  if (runs('observe')) {
+    await new Promise((resolve) => {
+      const io = new IntersectionObserver((entries) => {
+        for (const e of entries) sink += e.isIntersecting ? 1 : 0;
+        io.disconnect();
+        resolve();
+      });
+      for (const el of cards) io.observe(el);
+    });
+  }
+
+  window.__resolve({ n: all.length, cards: cards.length, sink: Math.round(sink) });
+})();
+</script>
+</body></html>
