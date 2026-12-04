@@ -1,0 +1,120 @@
+<!doctype html>
+<html><head><title>perf: heights</title>
+<script src="../common.js"></script>
+<style>
+  html, body { height: 100%; margin: 0; }
+  #app { height: 100%; display: flex; flex-direction: column; }
+  #app > header { height: 48px; flex-shrink: 0; }
+  #app > main { flex: 1; min-height: 0; display: flex; }
+  #side { width: 220px; display: flex; flex-direction: column; }
+  #side > .head { height: 40px; flex-shrink: 0; }
+  #nav { flex: 1; min-height: 0; overflow: auto; }
+  #pane { flex: 1; overflow: auto; }
+  .card { display: flex; gap: 8px; padding: 4px; margin: 2px 0; }
+  .card .thumb { width: 48px; flex: none; }
+  .card .thumb .ph { height: 100%; }
+  .card .body { flex: 1; min-width: 0; }
+  .card .more { overflow: hidden; }
+  .nest { display: flex; }
+  .nest.col { flex-direction: column; }
+</style>
+</head><body>
+<div id="app">
+  <header>title</header>
+  <main>
+    <aside id="side"><div class="head">Side</div><nav id="nav"></nav></aside>
+    <section id="pane"><div id="cards"></div><div id="deep"></div></section>
+  </main>
+</div>
+<script>
+// Heights that come from around a box: an app shell 100% of the viewport
+// (html, body, #app { height: 100% }), a flex column whose growing items
+// fill it (a sidebar whose nav list scrolls, a pane), row items stretched
+// to their row (a card's thumbnail column, its placeholder height: 100%),
+// and deeply nested auto-height flex boxes. Then the writes sites make
+// under such a shell: an accordion opening in a card, heights written on
+// flex containers (the cards), the sidebar's header resizing its growing
+// list, and the shell's header growing (a banner), each followed by reads.
+// A layout that resolves these heights must keep a height write's
+// invalidation scoped: one percentage in the page, or a height on a flex
+// container, mustn't make every write a whole relayout.
+(async () => {
+  const nav = document.getElementById('nav');
+  for (let i = 0; i < 80; i++) {
+    const a = document.createElement('a');
+    a.href = '#' + i;
+    a.style.display = 'block';
+    a.textContent = 'Section ' + i;
+    nav.appendChild(a);
+  }
+
+  const list = document.getElementById('cards');
+  for (let i = 0; i < 1200; i++) {
+    const c = document.createElement('div');
+    c.className = 'card';
+    c.innerHTML = '<div class="thumb"><div class="ph"></div></div><div class="body"><b>Item ' + i + '</b><p>Some description of item ' + i + ' that runs over a line or two of text.</p><div class="more"></div></div>';
+    list.appendChild(c);
+  }
+
+  // 12 levels of rows and columns, each level auto height, 300 leaves
+  let at = document.getElementById('deep');
+  for (let d = 0; d < 12; d++) {
+    const n = document.createElement('div');
+    n.className = d % 2 ? 'nest col' : 'nest';
+    n.appendChild(document.createElement('span')).textContent = 'level ' + d;
+    at.appendChild(n);
+    at = n;
+  }
+  for (let i = 0; i < 300; i++) at.appendChild(document.createElement('div')).textContent = 'leaf ' + i;
+
+  // ?only=<step> runs one step: pass (cold and warm, every element),
+  // accordion, cards, side, banner.
+  const only = new URLSearchParams(location.search).get('only');
+  const runs = (step) => only === null || only === step;
+  const all = Array.from(document.getElementsByTagName('*'));
+  const cards = list.children;
+  let sink = 0;
+
+  for (let p = 0; runs('pass') && p < 2; p++) {
+    for (const el of all) sink += el.getBoundingClientRect().height;
+  }
+
+  // An accordion opens in a card: a later card moves, the card grows.
+  for (let i = 0; runs('accordion') && i < 150; i++) {
+    const c = cards[(i * 7) % 600];
+    c.querySelector('.more').style.height = (20 + (i % 5) * 10) + 'px';
+    sink += cards[1199 - (i % 50)].getBoundingClientRect().top;
+    sink += c.getBoundingClientRect().height;
+  }
+
+  // A height written on a card (a flex row): its thumbnail stretches to it.
+  for (let i = 0; runs('cards') && i < 100; i++) {
+    const c = cards[600 + i * 5];
+    c.style.height = (60 + (i % 4) * 20) + 'px';
+    sink += c.querySelector('.ph').getBoundingClientRect().height;
+    sink += cards[1199 - (i % 50)].getBoundingClientRect().top;
+  }
+
+  // The sidebar's header resizes: its nav list grows or shrinks into the
+  // column, and scrolls.
+  const head = document.querySelector('#side > .head');
+  for (let i = 0; runs('side') && i < 50; i++) {
+    head.style.height = (40 + (i % 6) * 10) + 'px';
+    sink += nav.clientHeight + nav.lastElementChild.getBoundingClientRect().top;
+  }
+
+  // A banner grows the shell's header: everything under main resizes.
+  const header = document.querySelector('#app > header');
+  for (let i = 0; runs('banner') && i < 5; i++) {
+    header.style.height = (48 + i * 20) + 'px';
+    const pane = document.getElementById('pane');
+    sink += pane.clientHeight;
+    for (let j = 0; j < 50; j++) sink += cards[j * 20].getBoundingClientRect().height;
+  }
+
+  // probe (the pane's height) follows how real the layout is: reported,
+  // not checked.
+  window.__resolve({ n: all.length, cards: cards.length, probe: document.getElementById('pane').clientHeight, sink: Math.round(sink) });
+})();
+</script>
+</body></html>
