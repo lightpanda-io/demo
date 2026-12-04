@@ -14,11 +14,21 @@
 "use strict";
 
 // Scenarios:
-//   script   - /caching/simple.html, which loads simple.js
-//   img      - /caching/simple-img.html, which loads simple.png
-//   parallel - CONCURRENCY browser contexts hitting /caching/simple.html
-//              at once, to see how the cache behaves under a stampede
-//              rather than one request at a time.
+//   script          - /caching/simple.html, which loads simple.js (1 byte)
+//   blob-10k        - /caching/blob-10k.html, loads a 10KB script
+//   blob-1m         - /caching/blob-1m.html, loads a 1MB script
+//   parallel-reads  - CONCURRENCY pages hitting the same, already-cached
+//                      target at once (a read stampede), run against
+//                      simple.html, blob-10k.html and blob-1m.html.
+//   parallel-writes - CONCURRENCY pages hitting CONCURRENCY distinct,
+//                      never-before-seen URLs at once (a write stampede:
+//                      every request is a cache miss that stores a new
+//                      entry, and none of them contend on the same key),
+//                      run against the same three targets.
+//   parallel-mixed  - CONCURRENCY pages, half reading the shared cached
+//                      URL and half writing distinct new ones, all fired
+//                      together (reads and writes interleaved), run
+//                      against the same three targets.
 //
 // Usage:
 //   go runner/main.go -serve
@@ -28,7 +38,7 @@
 //   BASE_URL        default http://127.0.0.1:1234
 //   BROWSER_ADDRESS default ws://127.0.0.1:9222 (see helpers.js)
 //   RUNS            navigations per scenario, default 20
-//   CONCURRENCY     concurrent navigations in the parallel scenario, default 15
+//   CONCURRENCY     concurrent navigations in the parallel scenarios, default 5
 
 import { writeFileSync } from "node:fs";
 import { connectBrowser, needsCache } from "../puppeteer/helpers.js";
@@ -37,11 +47,18 @@ const baseURL = process.env.BASE_URL ?? "http://127.0.0.1:1234";
 const runs = process.env.RUNS ? parseInt(process.env.RUNS) : 20;
 const concurrency = process.env.CONCURRENCY
   ? parseInt(process.env.CONCURRENCY)
-  : 15;
+  : 5;
 
+// Also doubles as the set of targets the parallel-* scenarios run
+// against (see bottom of file), so the read/write/mixed stampedes get
+// the same small/large payload comparison as the sequential runs.
 const scenarios = [
   { name: "script", path: "/caching/simple.html", resource: "simple.js" },
-  { name: "img", path: "/caching/simple-img.html", resource: "simple.png" },
+  // Realistically-sized payloads (simple.js is 1 byte, which hides any
+  // transfer-time or cache storage/retrieval cost behind fixed overhead):
+  // a small script and a large asset.
+  { name: "blob-10k", path: "/caching/blob-10k.html", resource: "blob-10k.js" },
+  { name: "blob-1m", path: "/caching/blob-1m.html", resource: "blob-1m.js" },
 ];
 
 function stats(values) {
@@ -59,12 +76,6 @@ function stats(values) {
 }
 
 function collectEntries() {
-  // Read straight from the Performance Timeline rather than a buffered
-  // PerformanceObserver — lightpanda's PerformanceObserver doesn't
-  // replay entries recorded before observe() is called even with
-  // buffered: true, so a sub-resource like simple.js never reaches an
-  // observer installed via evaluateOnNewDocument. getEntriesByType is
-  // queried after 'load', once every entry already exists.
   const all = [
     ...performance.getEntriesByType("navigation"),
     ...performance.getEntriesByType("resource"),
@@ -231,8 +242,8 @@ async function runScenario(browser, scenario) {
 // is already open), so true concurrency can't come from concurrent
 // contexts the way the sequential scenarios use them. Multiple pages
 // (CDP targets) within the single default context work fine concurrently,
-// so the stampede opens `concurrency` pages via browser.newPage() and
-// navigates them all at once with Promise.all.
+// so the stampedes below open `concurrency` pages via browser.newPage()
+// and navigate them all at once with Promise.all.
 async function clearCache(browser) {
   const page = await browser.newPage();
   const client = await page._client();
@@ -241,97 +252,161 @@ async function clearCache(browser) {
   await page.close();
 }
 
-// Fires `concurrency` concurrent navigations to the same target. Reports
-// both the wall-clock time for the whole batch (what a real stampede
-// costs) and the per-request duration stats within it.
-async function runStampede(browser, target) {
-  const pages = await Promise.all(
-    Array.from({ length: concurrency }, () => browser.newPage()),
-  );
+// Monotonic counter folded into "write" URLs so every one of them is a
+// cache key the server has never seen before — a miss that stores a new
+// entry, as opposed to a "read" that hits an already-populated one.
+let writeCounter = 0;
+function writeTarget(target) {
+  return `${target}?w=${++writeCounter}`;
+}
 
+// Navigates `pages.length` pages at once, one target per page (as
+// produced by `targetFor`), and reports both the batch wall-clock time
+// and the per-page results, each tagged with its `kind`.
+async function runBatch(pages, targetFor) {
   const batchStart = process.hrtime.bigint();
   const results = await Promise.all(
-    pages.map((page) => navigatePage(page, target)),
+    pages.map(async (page, i) => {
+      const { kind, target } = targetFor(i);
+      const result = await navigatePage(page, target);
+      return { ...result, kind };
+    }),
   );
   const batchMs = Number(process.hrtime.bigint() - batchStart) / 1e6;
-
-  await Promise.all(pages.map((page) => page.close()));
-
   return { batchMs, results };
 }
 
-async function runParallelScenario(browser, scenario) {
+async function withPages(browser, n, fn) {
+  const pages = await Promise.all(
+    Array.from({ length: n }, () => browser.newPage()),
+  );
+  try {
+    return await fn(pages);
+  } finally {
+    await Promise.all(pages.map((page) => page.close()));
+  }
+}
+
+function batchStats(batches, kind) {
+  const of = (b) =>
+    kind ? b.results.filter((r) => r.kind === kind) : b.results;
+  return {
+    batch: stats(batches.map((b) => b.batchMs)),
+    request: stats(batches.flatMap((b) => of(b).map((r) => r.durationMs))),
+  };
+}
+
+// All `concurrency` pages hit the SAME target at once: a read stampede.
+// cold = cache cleared first (every page races to populate/consult the
+// same miss), warm = cache already populated (every page is a hit).
+async function runParallelReadsScenario(browser, scenario) {
   const target = baseURL + scenario.path;
   console.log(
-    `\n=== scenario: ${scenario.name} (${target}, concurrency=${concurrency}) ===`,
+    `\n=== scenario: parallel-reads (${target}, concurrency=${concurrency}) ===`,
   );
 
   const cold = [];
   for (let i = 0; i < runs; i++) {
     await clearCache(browser);
-    cold.push(await runStampede(browser, target));
+    cold.push(
+      await withPages(browser, concurrency, (pages) =>
+        runBatch(pages, () => ({ kind: "read", target })),
+      ),
+    );
     process.stderr.write(".");
   }
   process.stderr.write("\n");
 
-  // Warm up once so the batches below hit an already-populated cache.
-  // Uses browser.newPage() rather than navigateOnce(), since newPage()
-  // opens pages on the default context and the stampede above has
-  // already created one — createBrowserContext() would collide with it.
-  {
-    const page = await browser.newPage();
-    await navigatePage(page, target);
-    await page.close();
-  }
+  await withPages(browser, 1, ([page]) => navigatePage(page, target));
 
   const warm = [];
   for (let i = 0; i < runs; i++) {
-    warm.push(await runStampede(browser, target));
+    warm.push(
+      await withPages(browser, concurrency, (pages) =>
+        runBatch(pages, () => ({ kind: "read", target })),
+      ),
+    );
     process.stderr.write(".");
   }
   process.stderr.write("\n");
 
-  const coldBatchStats = stats(cold.map((b) => b.batchMs));
-  const warmBatchStats = stats(warm.map((b) => b.batchMs));
-  const coldReqStats = stats(
-    cold.flatMap((b) => b.results.map((r) => r.durationMs)),
-  );
-  const warmReqStats = stats(
-    warm.flatMap((b) => b.results.map((r) => r.durationMs)),
-  );
-
-  const coldResourceStats = stats(
-    cold
-      .flatMap((b) => b.results.map((r) => resourceTiming(r.entries, scenario.resource)))
-      .filter((v) => v !== null),
-  );
-  const warmResourceStats = stats(
-    warm
-      .flatMap((b) => b.results.map((r) => resourceTiming(r.entries, scenario.resource)))
-      .filter((v) => v !== null),
-  );
-
-  console.log(
-    `cold batch (${concurrency} concurrent navigations after clear), ms:`,
-    coldBatchStats,
-  );
-  console.log(
-    `warm batch (${concurrency} concurrent navigations, cache populated), ms:`,
-    warmBatchStats,
-  );
+  const coldStats = batchStats(cold);
+  const warmStats = batchStats(warm);
+  console.log("cold batch (after clear), ms:", coldStats.batch);
+  console.log("warm batch (cache populated), ms:", warmStats.batch);
   console.log(
     "batch speedup (cold avg / warm avg):",
-    (coldBatchStats.avg / warmBatchStats.avg).toFixed(2) + "x",
+    (coldStats.batch.avg / warmStats.batch.avg).toFixed(2) + "x",
   );
-  console.log("cold per-request duration, ms:", coldReqStats);
-  console.log("warm per-request duration, ms:", warmReqStats);
-  console.log(
-    `${scenario.resource} request time (responseEnd - requestStart), ms:`,
-  );
-  console.log("  cold:", coldResourceStats);
-  console.log("  warm:", warmResourceStats);
+  console.log("cold per-request duration, ms:", coldStats.request);
+  console.log("warm per-request duration, ms:", warmStats.request);
 
   return { target, concurrency, cold, warm };
+}
+
+// All `concurrency` pages hit DISTINCT, never-before-seen targets at
+// once: a write stampede. Every request is a miss that stores its own
+// entry, so there's no cold/warm split — every batch is "cold" by
+// construction, and no two pages contend on the same key.
+async function runParallelWritesScenario(browser, scenario) {
+  const target = baseURL + scenario.path;
+  console.log(
+    `\n=== scenario: parallel-writes (${target}, concurrency=${concurrency}) ===`,
+  );
+
+  const batches = [];
+  for (let i = 0; i < runs; i++) {
+    batches.push(
+      await withPages(browser, concurrency, (pages) =>
+        runBatch(pages, () => ({ kind: "write", target: writeTarget(target) })),
+      ),
+    );
+    process.stderr.write(".");
+  }
+  process.stderr.write("\n");
+
+  const batchStatsResult = batchStats(batches);
+  console.log("write batch, ms:", batchStatsResult.batch);
+  console.log("per-request duration, ms:", batchStatsResult.request);
+
+  return { target, concurrency, batches };
+}
+
+// Half of `concurrency` pages read the shared, already-cached target;
+// the other half each write their own distinct, never-before-seen
+// target. Both halves fire together in the same Promise.all, so reads
+// and writes genuinely interleave rather than running in separate phases.
+async function runParallelMixedScenario(browser, scenario) {
+  const target = baseURL + scenario.path;
+  console.log(
+    `\n=== scenario: parallel-mixed (${target}, concurrency=${concurrency}) ===`,
+  );
+
+  await withPages(browser, 1, ([page]) => navigatePage(page, target));
+
+  const batches = [];
+  for (let i = 0; i < runs; i++) {
+    batches.push(
+      await withPages(browser, concurrency, (pages) =>
+        runBatch(pages, (i) =>
+          i % 2 === 0
+            ? { kind: "read", target }
+            : { kind: "write", target: writeTarget(target) },
+        ),
+      ),
+    );
+    process.stderr.write(".");
+  }
+  process.stderr.write("\n");
+
+  const overall = batchStats(batches);
+  const reads = batchStats(batches, "read");
+  const writes = batchStats(batches, "write");
+  console.log("mixed batch, ms:", overall.batch);
+  console.log("read per-request duration, ms:", reads.request);
+  console.log("write per-request duration, ms:", writes.request);
+
+  return { target, concurrency, batches };
 }
 
 (async () => {
@@ -344,11 +419,22 @@ async function runParallelScenario(browser, scenario) {
   for (const scenario of scenarios) {
     results[scenario.name] = await runScenario(browser, scenario);
   }
-  results.parallel = await runParallelScenario(browser, {
-    name: "parallel",
-    path: "/caching/simple.html",
-    resource: "simple.js",
-  });
+
+  results["parallel-reads"] = {};
+  results["parallel-writes"] = {};
+  results["parallel-mixed"] = {};
+  for (const scenario of scenarios) {
+    results["parallel-reads"][scenario.name] = await runParallelReadsScenario(
+      browser,
+      scenario,
+    );
+    results["parallel-writes"][scenario.name] =
+      await runParallelWritesScenario(browser, scenario);
+    results["parallel-mixed"][scenario.name] = await runParallelMixedScenario(
+      browser,
+      scenario,
+    );
+  }
 
   await browser.disconnect();
 
