@@ -121,6 +121,11 @@ const scenarios = {
     return res;
   },
   dom: async (page) => perfPage(page, '/perf/dom/'),
+  computed: async (page) => {
+    const res = await perfPage(page, '/perf/computed/');
+    check(res.n === 1880 && res.leaves === 1120, 'unexpected computed result', res);
+    return res;
+  },
   // Layout-driven loops run to completion: iteration counts (in the result)
   // vary with how realistic the layout is, so only check they ran.
   converge: async (page) => {
