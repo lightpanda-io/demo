@@ -1,0 +1,115 @@
+<!doctype html>
+<html><head><title>perf: computed</title>
+<script src="../common.js"></script>
+</head><body>
+<script>
+// getComputedStyle for properties layout doesn't track, which come from the
+// cascade of every sheet (`--experimental-features computedstyle`). The
+// shape of a component library's theme: typography declared high up and
+// inherited down a deep tree (color, font-family, line-height), utilities and
+// component rules declaring visual properties (cursor, letter-spacing,
+// text-decoration), next to addStylesheet's layout rules. Reads the way
+// scripts do: one inherited property on every element, a snapshot of many
+// properties per element, reads interleaved with inline writes, attribute
+// writes no selector reads, class toggles that change what matches.
+(async () => {
+  addStylesheet(50);
+
+  const tones = ['primary', 'secondary', 'success', 'danger', 'warning', 'info', 'light', 'dark'];
+  let css = 'body{color:rgb(33,37,41);font-family:system-ui,sans-serif;line-height:1.5;letter-spacing:normal;text-rendering:optimizeLegibility}\n';
+  css += 'h1,h2,h3,h4{font-family:Georgia,serif;line-height:1.2;font-weight:500}\n';
+  css += 'a{color:rgb(13,110,253);text-decoration:underline;cursor:pointer}\na:not([href]){color:inherit;text-decoration:none}\n';
+  css += '.btn{cursor:pointer;user-select:none;text-decoration:none;white-space:nowrap;vertical-align:middle}\n.btn:disabled,.btn.disabled{cursor:default;opacity:.65}\n';
+  css += '.muted{color:rgb(108,117,125)}.lead{font-weight:300;letter-spacing:.01em}.mono{font-family:ui-monospace,monospace}\n';
+  css += '.theme-dark{color:rgb(222,226,230);caret-color:rgb(255,255,255)}\n[data-theme=dark] .panel{color:rgb(173,181,189)}\n';
+  for (const tone of tones) {
+    css += `.text-${tone}{color:var(--t-${tone},rgb(1,2,3))!important}.btn-${tone}{color:rgb(255,255,255);cursor:pointer;outline-color:rgb(1,1,1)}\n`;
+    css += `.btn-${tone}:hover{color:rgb(0,0,0)}.btn-outline-${tone}{color:rgb(9,9,9);text-decoration-color:rgb(9,9,9)}\n`;
+    css += `.border-${tone}{outline-style:solid}.panel-${tone} .panel-body{color:rgb(4,4,4);font-style:italic}\n`;
+  }
+  for (let i = 0; i < 300; i++) {
+    css += `.u-${i}{letter-spacing:${i % 5}px}.c-${i} .item{text-transform:none;font-variant-caps:normal}\n`;
+  }
+  const style = document.createElement('style');
+  style.textContent = css;
+  document.head.appendChild(style);
+
+  // 40 panels, each 16 levels deep, with a row of buttons and text at the bottom
+  const PANELS = 40, DEPTH = 16, ROW = 12;
+  const panels = [], leaves = [], buttons = [];
+  let html = '';
+  for (let p = 0; p < PANELS; p++) {
+    html += `<section class="panel panel-${tones[p % tones.length]} c-${p}"><h2>Panel ${p}</h2>`;
+    for (let d = 0; d < DEPTH; d++) html += `<div class="lvl u-${(p * DEPTH + d) % 300}">`;
+    html += '<div class="panel-body">';
+    for (let r = 0; r < ROW; r++) {
+      const tone = tones[(p + r) % tones.length];
+      html += r % 3 === 0
+        ? `<button class="btn btn-${tone}">b${r}</button>`
+        : `<p class="item ${r % 2 ? 'muted' : 'lead'}"><a href="#${r}">link</a> <span class="mono">t${r}</span></p>`;
+    }
+    html += '</div>' + '</div>'.repeat(DEPTH) + '</section>';
+  }
+  const root = document.createElement('div');
+  root.innerHTML = html;
+  document.body.appendChild(root);
+  for (const panel of root.children) {
+    panels.push(panel);
+    for (const el of panel.querySelectorAll('.panel-body *')) leaves.push(el);
+    for (const b of panel.querySelectorAll('.btn')) buttons.push(b);
+  }
+  const all = Array.from(root.getElementsByTagName('*'));
+
+  let sink = 0;
+  const take = (v) => { sink += v.length; };
+  // What a style snapshot reads (a11y checkers, test tools, html-to-image)
+  const SNAPSHOT = ['color', 'font-family', 'line-height', 'letter-spacing', 'cursor', 'text-decoration-line', 'font-style', 'caret-color', 'outline-style', 'text-transform', 'white-space', 'user-select'];
+
+  const only = new URLSearchParams(location.search).get('only');
+  const steps = {
+    // One inherited property on every element: the theme is declared at the
+    // top, so each read walks up past every level.
+    inherited: [2, () => {
+      for (const el of all) take(getComputedStyle(el).color);
+    }],
+    // Many properties per element, the same declaration object.
+    snapshot: [2, () => {
+      for (const el of leaves) {
+        const cs = getComputedStyle(el);
+        for (const name of SNAPSHOT) take(cs.getPropertyValue(name));
+      }
+    }],
+    // Writes that change no match, each followed by a read.
+    inline: [1000, (i) => {
+      const el = leaves[(i * 37) % leaves.length];
+      el.style.letterSpacing = (i % 4) + 'px';
+      take(getComputedStyle(el).letterSpacing);
+      take(getComputedStyle(leaves[(i * 53) % leaves.length]).color);
+    }],
+    attribute: [1000, (i) => {
+      const el = leaves[(i * 41) % leaves.length];
+      el.setAttribute('data-track', String(i));
+      take(getComputedStyle(el).cursor);
+      take(getComputedStyle(leaves[(i * 59) % leaves.length]).fontFamily);
+    }],
+    // Writes that do: a disabled button, a dark theme on a panel.
+    toggle: [300, (i) => {
+      const b = buttons[(i * 7) % buttons.length];
+      b.classList.toggle('disabled');
+      take(getComputedStyle(b).cursor);
+      const panel = panels[i % PANELS];
+      panel.toggleAttribute('data-theme');
+      panel.setAttribute('data-theme', 'dark');
+      take(getComputedStyle(panel.querySelector('.panel-body')).color);
+      panel.removeAttribute('data-theme');
+    }],
+  };
+  for (const [name, [count, step]] of Object.entries(steps)) {
+    if (only && only !== name) continue;
+    for (let i = 0; i < count; i++) step(i);
+  }
+
+  window.__resolve({ n: all.length, leaves: leaves.length, sink });
+})();
+</script>
+</body></html>
