@@ -1,0 +1,93 @@
+<!doctype html>
+<html><head><title>perf: floats</title>
+<script src="../common.js"></script>
+<style>
+  #list { overflow: hidden; }
+  .card { float: left; width: 25%; }
+  .card .img { height: 120px; }
+  #article p { margin: 0 0 16px; }
+  .figure { float: right; width: 200px; height: 150px; margin: 0 0 8px 16px; }
+  #layout { overflow: hidden; }
+  #side { float: left; width: 200px; }
+  #side li { height: 24px; }
+  #main { margin-left: 220px; }
+  #main .row { height: 40px; }
+  .clear { clear: both; }
+</style>
+</head><body>
+<div id="list"></div>
+<div id="article"></div>
+<div id="layout"><ul id="side"></ul><div id="main"></div></div>
+<script>
+// Floats as older sites build them: a product grid of left floats in a
+// container that holds them, an article with an image floated right every
+// tenth paragraph, and a floated sidebar beside a long main column. A float's
+// place depends on every float before it, so each read replays them: measured
+// in document order (top and left), after height changes in early cards, while
+// appending, and last first.
+(async () => {
+  const list = document.getElementById('list');
+  const card = (i) => {
+    const c = document.createElement('div');
+    c.className = 'card';
+    c.innerHTML = '<div class="img"></div><h3>Product ' + i + '</h3><span>$' + (i % 100) + '.99</span>';
+    return c;
+  };
+  for (let i = 0; i < 3000; i++) list.appendChild(card(i));
+
+  const article = document.getElementById('article');
+  for (let i = 0; i < 400; i++) {
+    if (i % 10 === 0) {
+      const f = document.createElement('div');
+      f.className = 'figure';
+      article.appendChild(f);
+    }
+    const p = document.createElement('p');
+    p.textContent = 'Paragraph ' + i + ' of a long article about floats.';
+    if (i % 50 === 49) p.className = 'clear';
+    article.appendChild(p);
+  }
+
+  const side = document.getElementById('side');
+  for (let i = 0; i < 100; i++) {
+    const li = document.createElement('li');
+    li.textContent = 'Link ' + i;
+    side.appendChild(li);
+  }
+  const main = document.getElementById('main');
+  for (let i = 0; i < 1000; i++) {
+    const d = document.createElement('div');
+    d.className = 'row';
+    d.textContent = 'Row ' + i;
+    main.appendChild(d);
+  }
+
+  const all = Array.from(document.getElementsByTagName('*'));
+  let sink = 0;
+
+  // Cold pass in document order, then the same pass again.
+  for (const el of all) { const r = el.getBoundingClientRect(); sink += r.top + r.left; }
+  for (const el of all) { const r = el.getBoundingClientRect(); sink += r.top + r.left; }
+
+  // An early card grows: the cards below it move. Read the last card each time.
+  const cards = list.children;
+  for (let i = 0; i < 50; i++) {
+    cards[i * 40].firstChild.style.height = (130 + i) + 'px';
+    const r = cards[cards.length - 1].getBoundingClientRect();
+    sink += r.top + r.left;
+  }
+
+  // Append a card, measure its subtree.
+  for (let i = 0; i < 200; i++) {
+    const c = list.appendChild(card(3000 + i));
+    for (const el of c.children) { const r = el.getBoundingClientRect(); sink += r.top + r.left; }
+  }
+
+  // Every article child, last first.
+  const children = Array.from(article.children).reverse();
+  for (const el of children) { const r = el.getBoundingClientRect(); sink += r.top + r.left; }
+
+  window.__resolve({ n: all.length, cards: cards.length, sink: Math.round(sink) });
+})();
+</script>
+</body></html>
