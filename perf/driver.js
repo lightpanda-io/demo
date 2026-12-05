@@ -89,6 +89,11 @@ const scenarios = {
     check(res.n === 13810 && res.cards === 3200, 'unexpected grid result', res);
     return res;
   },
+  floats: async (page) => {
+    const res = await perfPage(page, '/perf/floats/');
+    check(res.n === 13552 && res.cards === 3200, 'unexpected floats result', res);
+    return res;
+  },
   flex: async (page) => {
     const res = await perfPage(page, '/perf/flex/');
     check(res.n === 11249 && res.strip === 200, 'unexpected flex result', res);
