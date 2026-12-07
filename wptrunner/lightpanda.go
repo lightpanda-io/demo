@@ -35,6 +35,8 @@ func (c LightpandaCmd) Command(ctx context.Context) (*exec.Cmd, error) {
 		"--http-cache-dir", cache,
 		"--experimental-features", "cors",
 		"--experimental-features", "serviceworker",
+		"--experimental-features", "computedstyle",
+		"--experimental-features", "webgl",
 	}
 
 	if limit := c.Memlimit; limit > 0 {
