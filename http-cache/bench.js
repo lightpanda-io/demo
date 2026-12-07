@@ -85,6 +85,7 @@ function collectEntries() {
     entryType: e.entryType,
     startTime: e.startTime,
     duration: e.duration,
+    fetchStart: e.fetchStart,
     domainLookupStart: e.domainLookupStart,
     domainLookupEnd: e.domainLookupEnd,
     connectStart: e.connectStart,
@@ -94,22 +95,27 @@ function collectEntries() {
     responseEnd: e.responseEnd,
     nextHopProtocol: e.nextHopProtocol,
     loadEventEnd: e.loadEventEnd,
+    transferSize: e.transferSize,
+    encodedBodySize: e.encodedBodySize,
+    decodedBodySize: e.decodedBodySize,
   });
   return all.map(toPlain);
 }
 
 // Request time for a named sub-resource (e.g. "simple.js"): responseEnd -
-// requestStart, so it covers both the cache lookup/network wait and the
-// body transfer, not just time-to-first-byte. Only valid for comparing
-// the same cache-state (warm vs warm, cold vs cold) across builds — a
-// cache hit collapses requestStart to startTime (no connection phase to
-// measure), so comparing a cold run's requestStart (post-connect) against
-// a warm run's requestStart (pre-connect) is not apples to apples.
+// fetchStart, so it covers everything from "the browser decided to fetch
+// this" through delivery — cache lookup/network wait and body transfer
+// alike. fetchStart (unlike requestStart) is pinned to the same point in
+// both paths: a cache hit collapses dns/connect/requestStart down to
+// fetchStart (no connection phase to measure), while a cache miss places
+// requestStart after DNS+connect. Anchoring on requestStart would compare
+// a post-connect timestamp (cold) against a pre-connect one (warm); this
+// is valid cold vs warm, not just within one cache state.
 function resourceTiming(entries, resourceName) {
   const r = entries.find(
     (e) => e.entryType === "resource" && e.name.endsWith(resourceName),
   );
-  return r ? r.responseEnd - r.requestStart : null;
+  return r ? r.responseEnd - r.fetchStart : null;
 }
 
 // Derives phase breakdown (ms) from a navigation entry: dns, connect,
