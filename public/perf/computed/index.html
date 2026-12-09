@@ -25,6 +25,7 @@
   for (const tone of tones) {
     css += `.text-${tone}{color:var(--t-${tone},rgb(1,2,3))!important}.btn-${tone}{color:rgb(255,255,255);cursor:pointer;outline-color:rgb(1,1,1)}\n`;
     css += `.btn-${tone}:hover{color:rgb(0,0,0)}.btn-outline-${tone}{color:rgb(9,9,9);text-decoration-color:rgb(9,9,9)}\n`;
+    css += `.btn-${tone}{background:rgb(1,2,3) linear-gradient(rgb(255,255,255),rgb(0,0,0)) no-repeat center / cover}.panel-${tone}{background-color:rgb(5,5,5)}.lead.text-${tone}{background:url(x.png) right 4px top, rgb(6,6,6)}\n`;
     css += `.border-${tone}{outline-style:solid}.panel-${tone} .panel-body{color:rgb(4,4,4);font-style:italic}\n`;
   }
   for (let i = 0; i < 300; i++) {
@@ -77,6 +78,15 @@
       for (const el of leaves) {
         const cs = getComputedStyle(el);
         for (const name of SNAPSHOT) take(cs.getPropertyValue(name));
+      }
+    }],
+    // The background shorthand's longhands, and a longhand nothing declares
+    background: [2, () => {
+      for (const el of leaves) {
+        const cs = getComputedStyle(el);
+        take(cs.backgroundColor);
+        take(cs.backgroundImage);
+        take(cs.backgroundPositionX);
       }
     }],
     // Writes that change no match, each followed by a read.

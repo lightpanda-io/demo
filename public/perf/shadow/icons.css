@@ -1,0 +1,4 @@
+.icon{display:inline-block;width:16px;height:16px}
+.icon.large{width:24px;height:24px}
+.icon-hidden{display:none}
+svg{fill:currentColor}
