@@ -138,6 +138,11 @@ const scenarios = {
     check(res.ticker && res.placeholder && res.lazy && res.fit && res.scroll, 'unexpected converge result', res);
     return res;
   },
+  shadow: async (page) => {
+    const res = await perfPage(page, '/perf/shadow/');
+    check(res.cards === 300, 'unexpected shadow result', res);
+    return res;
+  },
   render: async (page) => {
     const res = await perfPage(page, '/perf/render/');
     check(res.rows > 0, 'unexpected render result', res);

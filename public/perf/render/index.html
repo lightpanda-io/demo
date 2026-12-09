@@ -3,6 +3,15 @@
 <script src="../common.js"></script>
 </head><body>
 <script>
+// Two web components, each with its own <style>: a page with a shadow root
+// cascades every element in tree scope.
+for (let i = 0; i < 2; i++) {
+  const el = document.createElement('div');
+  document.body.appendChild(el);
+  el.attachShadow({ mode: 'open' }).innerHTML = '<style>:host{display:block} .c{color:red}</style><span class="c">component</span>';
+}
+</script>
+<script>
 // Framework-style render commits, modeled on what the change audit saw on
 // real sites (airbnb, booking, amazon): components built off-DOM (attribute
 // writes and innerHTML on detached nodes), then a batched commit into live

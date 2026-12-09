@@ -84,6 +84,7 @@ var scenarios = []scenario{
 	{name: "computed", flags: []string{"--experimental-features", "computedstyle"}, iters: 2, gate: gateInstructions},
 	{name: "dom", iters: 2, gate: gateInstructions},
 	{name: "render", iters: 2, gate: gateInstructions},
+	{name: "shadow", loading: `{"externalStylesheets":true}`, iters: 2, gate: gateInstructions},
 	{name: "cdp", iters: 5, gate: gateInstructions},
 	// Advisory: a more realistic layout should lower it, not a regression gate
 	{name: "converge", iters: 2, gate: gateNone},

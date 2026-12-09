@@ -1,0 +1,125 @@
+<!doctype html>
+<html><head><title>perf: shadow</title>
+<script src="../common.js"></script>
+</head><body>
+<script>
+// Web components: styles inside shadow roots. Cards with a <style> per
+// instance (vanilla, Stencil), badges sharing one adopted sheet (Lit), icons
+// with a <link> to one stylesheet, next to a document stylesheet. Then :host
+// toggles, class changes inside the trees, reads, and components added and
+// removed, spread over tasks. No layout reads: a change in a shadow tree
+// relayouts everything, which would drown the rest. `probe` counts what the
+// shadow rules hid: 0 while they don't apply.
+const CARD_CSS = `
+:host{display:block;margin:4px;border:1px solid #ccc}
+:host([hidden]){display:none}
+:host(.open) .body{display:block}
+:host(.compact) .frame{padding:0}
+.frame{display:flex;flex-direction:column;padding:8px}
+.title{font-weight:bold}
+.body{display:none;padding:4px}
+.body p + p{margin-top:4px}
+.actions{display:flex;gap:4px}
+.actions button:hover{background:#eee}
+.badge{color:white;background:blue}
+.badge.off{display:none}
+.frame > .footer span:nth-child(2n){color:gray}
+::slotted(img){width:100%}
+::slotted([slot=title]){font-size:14px}
+`;
+
+class XCard extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: 'open' }).innerHTML = `<style>${CARD_CSS}</style>` +
+      '<div class="frame"><div class="title"><slot name="title"></slot></div>' +
+      '<div class="body"><p>one</p><p>two</p><slot></slot></div>' +
+      '<div class="actions"><button>ok</button><button>cancel</button><span class="badge off">new</span></div>' +
+      '<div class="footer"><span>a</span><span>b</span><span>c</span></div></div>';
+  }
+}
+customElements.define('x-card', XCard);
+
+const badgeSheet = new CSSStyleSheet();
+badgeSheet.replaceSync(':host{display:inline-block}.pill{padding:2px}.pill.off{display:none}');
+class XBadge extends HTMLElement {
+  constructor() {
+    super();
+    const shadow = this.attachShadow({ mode: 'open' });
+    shadow.adoptedStyleSheets = [badgeSheet];
+    shadow.innerHTML = '<span class="pill">3</span>';
+  }
+}
+customElements.define('x-badge', XBadge);
+
+class XIcon extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: 'open' }).innerHTML =
+      '<link rel="stylesheet" href="/perf/shadow/icons.css"><span class="icon"></span>';
+  }
+}
+customElements.define('x-icon', XIcon);
+
+function card(i) {
+  const el = document.createElement('x-card');
+  el.innerHTML = `<span slot="title">Card ${i}</span><p>light ${i}</p>` + (i % 5 === 0 ? '<x-badge></x-badge>' : '');
+  return el;
+}
+
+(async () => {
+  addStylesheet(100);
+  const main = document.createElement('main');
+  document.body.appendChild(main);
+  const cards = [];
+  for (let i = 0; i < 300; i++) {
+    cards.push(main.appendChild(card(i)));
+  }
+  for (let i = 0; i < 20; i++) {
+    main.appendChild(document.createElement('x-icon'));
+  }
+  const inner = (el, sel) => el.shadowRoot.querySelector(sel);
+  let sink = 0;
+  let next = cards.length;
+
+  // ?only=<step> runs one step, to find which one moved.
+  const only = new URLSearchParams(location.search).get('only');
+  const steps = {
+    // Accordion: a class on the host flips :host(.open), then a read inside.
+    host: (i) => {
+      const c = cards[(i * 7) % cards.length];
+      c.classList.toggle('open');
+      if (inner(c, '.body').checkVisibility()) sink++;
+    },
+    // State inside a tree: the badge shows, then a read.
+    inside: (i) => {
+      const c = cards[(i * 11) % cards.length];
+      inner(c, '.badge').classList.toggle('off');
+      if (inner(c, '.badge').checkVisibility()) sink++;
+    },
+    // Computed reads of shadow content and hosts.
+    computed: (i) => {
+      const c = cards[(i * 13) % cards.length];
+      sink += getComputedStyle(inner(c, '.frame')).display.length;
+      sink += getComputedStyle(c).display.length;
+    },
+    // Components come and go: each brings its own <style>.
+    churn: (i) => {
+      const old = cards.shift();
+      old.remove();
+      cards.push(main.appendChild(card(next++)));
+    },
+  };
+  await eachTask(40, (i) => {
+    for (const [name, step] of Object.entries(steps)) {
+      if (only === null || only === name) step(i);
+    }
+  });
+  let probe = 0;
+  for (const c of cards) {
+    if (!inner(c, '.badge').checkVisibility()) probe++;
+  }
+  window.__resolve({ n: document.querySelectorAll('*').length, cards: cards.length, probe, sink });
+})();
+</script>
+</body></html>
