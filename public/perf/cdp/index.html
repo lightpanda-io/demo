@@ -6,8 +6,24 @@
 // A content page for agent-style CDP calls: article text, nav, a table,
 // forms and lists. The driver does the CDP work; this only builds the page.
 (() => {
-  addStylesheet(50);
-  let html = '<header><nav><ul>';
+  addStylesheet(50, `
+    .menu-panel { display: flex; flex-wrap: wrap }
+    .nojs { display: block; padding: 8px }
+  `);
+  // Never rendered whatever their display (browser #5094): a mega menu in
+  // closed <details> whose panel is display:flex (nike.com), and <noscript>
+  // banners an author rule gives a display (kjell.com).
+  let html = '<noscript class="nojs">JavaScript is disabled. Enable it to use the site.</noscript><header>';
+  for (let m = 0; m < 12; m++) {
+    html += `<details class="menu"><summary>Menu ${m}</summary><div class="menu-panel">`;
+    for (let c = 0; c < 4; c++) {
+      html += `<ul><li><strong>Column ${c}</strong></li>`;
+      for (let i = 0; i < 8; i++) html += `<li><a href="/m/${m}/${c}/${i}">Menu link ${i}</a></li>`;
+      html += '</ul>';
+    }
+    html += '</div></details>';
+  }
+  html += '<nav><ul>';
   for (let i = 0; i < 30; i++) html += `<li><a href="/nav/${i}">Nav ${i}</a></li>`;
   html += '</ul></nav></header><main><article><h1>Article title</h1>';
   for (let s = 0; s < 40; s++) {
@@ -26,6 +42,7 @@
         <select name="s${s}"><option>a</option><option>b</option></select>
         <textarea name="t${s}"></textarea><button type="submit">Send</button></form>`;
     }
+    if (s % 10 === 0) html += `<noscript class="nojs"><img src="/pixel/${s}" alt="tracking pixel ${s}"></noscript>`;
     html += '</section>';
   }
   html += '</article><aside role="complementary"><h2>Related</h2>';
