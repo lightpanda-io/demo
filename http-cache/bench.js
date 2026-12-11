@@ -62,6 +62,10 @@ const scenarios = [
 ];
 
 function stats(values) {
+  // An empty sample set would otherwise come out as NaN/undefined and
+  // silently pass for a result (e.g. a scenario whose sub-resource never
+  // loaded).
+  if (values.length === 0) throw new Error("stats: no samples");
   const sorted = [...values].sort((a, b) => a - b);
   const sum = sorted.reduce((a, b) => a + b, 0);
   const pct = (p) =>
@@ -139,8 +143,16 @@ function navPhases(nav) {
 // browser context per request; see runStampede).
 async function navigatePage(page, target) {
   const start = process.hrtime.bigint();
-  await page.goto(target, { waitUntil: "load", timeout: 4000 });
+  const response = await page.goto(target, {
+    waitUntil: "load",
+    timeout: 4000,
+  });
   const durationMs = Number(process.hrtime.bigint() - start) / 1e6;
+
+  // A missing fixture would otherwise be benchmarked as a tiny 404 page.
+  if (response && !response.ok()) {
+    throw new Error(`${target}: HTTP ${response.status()}`);
+  }
 
   const entries = await page.evaluate(collectEntries);
   const nav = entries.find((e) => e.entryType === "navigation");
