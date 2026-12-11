@@ -11,7 +11,8 @@
 // text-decoration), next to addStylesheet's layout rules. Reads the way
 // scripts do: one inherited property on every element, a snapshot of many
 // properties per element, reads interleaved with inline writes, attribute
-// writes no selector reads, class toggles that change what matches.
+// writes no selector reads, class toggles that change what matches. Box
+// properties too, from component rules and spacing utilities.
 (async () => {
   addStylesheet(50);
 
@@ -31,6 +32,19 @@
   for (let i = 0; i < 300; i++) {
     css += `.u-${i}{letter-spacing:${i % 5}px}.c-${i} .item{text-transform:none;font-variant-caps:normal}\n`;
   }
+  // A component library's box rules, and spacing utilities on every side
+  css += '.btn{padding:.375rem .75rem;border:1px solid transparent;min-width:4rem}.btn-sm{padding:.25rem .5rem}\n';
+  css += '.lead{max-width:40em;text-indent:1em;margin-bottom:1rem}.item{margin-top:0;padding-left:calc(1rem + 2px)}\n';
+  css += '.panel{position:relative;padding:1rem;margin:0 auto;max-width:960px}.panel-body{top:0;min-height:2rem}\n';
+  css += '.mono{vertical-align:baseline;padding:0 .2em}sup{vertical-align:super}.badge{top:-1px;padding:.35em .65em}\n';
+  const sides = { t: 'top', b: 'bottom', s: 'left', e: 'right' };
+  for (let n = 0; n <= 5; n++) {
+    const size = [0, .25, .5, 1, 1.5, 3][n] + 'rem';
+    css += `.p-${n}{padding:${size}!important}.m-${n}{margin:${size}!important}\n`;
+    for (const [k, side] of Object.entries(sides)) {
+      css += `.p${k}-${n}{padding-${side}:${size}!important}.m${k}-${n}{margin-${side}:${size}!important}\n`;
+    }
+  }
   const style = document.createElement('style');
   style.textContent = css;
   document.head.appendChild(style);
@@ -47,7 +61,7 @@
       const tone = tones[(p + r) % tones.length];
       html += r % 3 === 0
         ? `<button class="btn btn-${tone}">b${r}</button>`
-        : `<p class="item ${r % 2 ? 'muted' : 'lead'}"><a href="#${r}">link</a> <span class="mono">t${r}</span></p>`;
+        : `<p class="item ${r % 2 ? 'muted' : 'lead'} p${'tbse'[r % 4]}-${r % 6}"><a href="#${r}" class="m-${(p + r) % 6}">link</a> <span class="mono badge">t${r}</span></p>`;
     }
     html += '</div>' + '</div>'.repeat(DEPTH) + '</section>';
   }
@@ -65,6 +79,8 @@
   const take = (v) => { sink += v.length; };
   // What a style snapshot reads (a11y checkers, test tools, html-to-image)
   const SNAPSHOT = ['color', 'font-family', 'line-height', 'letter-spacing', 'cursor', 'text-decoration-line', 'font-style', 'caret-color', 'outline-style', 'text-transform', 'white-space', 'user-select'];
+
+  const BOX = ['padding-top', 'padding-left', 'margin-top', 'top', 'min-width', 'max-width', 'vertical-align', 'text-indent', 'border-top-width'];
 
   const only = new URLSearchParams(location.search).get('only');
   const steps = {
@@ -87,6 +103,13 @@
         take(cs.backgroundColor);
         take(cs.backgroundImage);
         take(cs.backgroundPositionX);
+      }
+    }],
+    // What an html-to-image tool or an a11y checker reads of every leaf's box
+    box: [2, () => {
+      for (const el of leaves) {
+        const cs = getComputedStyle(el);
+        for (const name of BOX) take(cs.getPropertyValue(name));
       }
     }],
     // Writes that change no match, each followed by a read.
