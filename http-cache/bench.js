@@ -243,13 +243,12 @@ async function runScenario(browser, scenario) {
   return { target, cold, warm };
 }
 
-// lightpanda only allows one BrowserContext at a time (createBrowserContext
-// errors with "Cannot have more than one browser context at a time" if one
-// is already open), so true concurrency can't come from concurrent
-// contexts the way the sequential scenarios use them. Multiple pages
-// (CDP targets) within the single default context work fine concurrently,
-// so the stampedes below open `concurrency` pages via browser.newPage()
-// and navigate them all at once with Promise.all.
+// lightpanda runs every page of a CDP connection on that connection's one
+// worker thread, so `concurrency` pages on a single connection only
+// interleave on one event loop. For real parallelism the stampedes below
+// open `concurrency` separate CDP connections (one worker thread each,
+// all sharing the same HTTP cache), put one page on each, and navigate
+// them all at once with Promise.all.
 async function clearCache(browser) {
   const page = await browser.newPage();
   const client = await page._client();
@@ -282,10 +281,9 @@ async function runBatch(pages, targetFor) {
   return { batchMs, results };
 }
 
-async function withPages(browser, n, fn) {
-  const pages = await Promise.all(
-    Array.from({ length: n }, () => browser.newPage()),
-  );
+// Opens one page on each connection in `browsers`.
+async function withPages(browsers, fn) {
+  const pages = await Promise.all(browsers.map((b) => b.newPage()));
   try {
     return await fn(pages);
   } finally {
@@ -305,7 +303,7 @@ function batchStats(batches, kind) {
 // All `concurrency` pages hit the SAME target at once: a read stampede.
 // cold = cache cleared first (every page races to populate/consult the
 // same miss), warm = cache already populated (every page is a hit).
-async function runParallelReadsScenario(browser, scenario) {
+async function runParallelReadsScenario(browser, conns, scenario) {
   const target = baseURL + scenario.path;
   console.log(
     `\n=== scenario: parallel-reads (${target}, concurrency=${concurrency}) ===`,
@@ -315,7 +313,7 @@ async function runParallelReadsScenario(browser, scenario) {
   for (let i = 0; i < runs; i++) {
     await clearCache(browser);
     cold.push(
-      await withPages(browser, concurrency, (pages) =>
+      await withPages(conns, (pages) =>
         runBatch(pages, () => ({ kind: "read", target })),
       ),
     );
@@ -323,12 +321,12 @@ async function runParallelReadsScenario(browser, scenario) {
   }
   process.stderr.write("\n");
 
-  await withPages(browser, 1, ([page]) => navigatePage(page, target));
+  await withPages([browser], ([page]) => navigatePage(page, target));
 
   const warm = [];
   for (let i = 0; i < runs; i++) {
     warm.push(
-      await withPages(browser, concurrency, (pages) =>
+      await withPages(conns, (pages) =>
         runBatch(pages, () => ({ kind: "read", target })),
       ),
     );
@@ -354,7 +352,7 @@ async function runParallelReadsScenario(browser, scenario) {
 // once: a write stampede. Every request is a miss that stores its own
 // entry, so there's no cold/warm split — every batch is "cold" by
 // construction, and no two pages contend on the same key.
-async function runParallelWritesScenario(browser, scenario) {
+async function runParallelWritesScenario(browser, conns, scenario) {
   const target = baseURL + scenario.path;
   console.log(
     `\n=== scenario: parallel-writes (${target}, concurrency=${concurrency}) ===`,
@@ -363,7 +361,7 @@ async function runParallelWritesScenario(browser, scenario) {
   const batches = [];
   for (let i = 0; i < runs; i++) {
     batches.push(
-      await withPages(browser, concurrency, (pages) =>
+      await withPages(conns, (pages) =>
         runBatch(pages, () => ({ kind: "write", target: writeTarget(target) })),
       ),
     );
@@ -382,18 +380,18 @@ async function runParallelWritesScenario(browser, scenario) {
 // the other half each write their own distinct, never-before-seen
 // target. Both halves fire together in the same Promise.all, so reads
 // and writes genuinely interleave rather than running in separate phases.
-async function runParallelMixedScenario(browser, scenario) {
+async function runParallelMixedScenario(browser, conns, scenario) {
   const target = baseURL + scenario.path;
   console.log(
     `\n=== scenario: parallel-mixed (${target}, concurrency=${concurrency}) ===`,
   );
 
-  await withPages(browser, 1, ([page]) => navigatePage(page, target));
+  await withPages([browser], ([page]) => navigatePage(page, target));
 
   const batches = [];
   for (let i = 0; i < runs; i++) {
     batches.push(
-      await withPages(browser, concurrency, (pages) =>
+      await withPages(conns, (pages) =>
         runBatch(pages, (i) =>
           i % 2 === 0
             ? { kind: "read", target }
@@ -426,22 +424,31 @@ async function runParallelMixedScenario(browser, scenario) {
     results[scenario.name] = await runScenario(browser, scenario);
   }
 
+  // One extra CDP connection (= one lightpanda worker thread) per
+  // concurrent page; see withPages.
+  const conns = await Promise.all(
+    Array.from({ length: concurrency }, () => connectBrowser()),
+  );
+
   results["parallel-reads"] = {};
   results["parallel-writes"] = {};
   results["parallel-mixed"] = {};
   for (const scenario of scenarios) {
     results["parallel-reads"][scenario.name] = await runParallelReadsScenario(
       browser,
+      conns,
       scenario,
     );
     results["parallel-writes"][scenario.name] =
-      await runParallelWritesScenario(browser, scenario);
+      await runParallelWritesScenario(browser, conns, scenario);
     results["parallel-mixed"][scenario.name] = await runParallelMixedScenario(
       browser,
+      conns,
       scenario,
     );
   }
 
+  await Promise.all(conns.map((c) => c.disconnect()));
   await browser.disconnect();
 
   writeFileSync(
