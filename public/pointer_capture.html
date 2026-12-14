@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <style>
+    body { margin: 0; }
+    #thumb, #outside { position: absolute; top: 0; width: 100px; height: 50px; }
+    #thumb { left: 0; }
+    #outside { left: 200px; }
+  </style>
+</head>
+<body>
+  <div id="thumb"></div>
+  <div id="outside"></div>
+  <script>
+    // A drag handle: like a slider thumb or a canvas pan, it captures the
+    // pointer on pointerdown so the drag follows it outside the element.
+    const thumb = document.getElementById('thumb');
+    thumb.addEventListener('pointerdown', e => {
+      thumb.setPointerCapture(e.pointerId);
+      window.log.push(`has=${thumb.hasPointerCapture(e.pointerId)}`);
+    });
+
+    window.log = [];
+    const types = ['pointerdown', 'pointermove', 'pointerup', 'gotpointercapture', 'lostpointercapture',
+      'mousedown', 'mousemove', 'mouseup', 'click'];
+    for (const type of types) {
+      document.addEventListener(type, e => window.log.push(`${type}@${e.target.id || e.target.nodeName}`), true);
+    }
+  </script>
+</body>
+</html>
