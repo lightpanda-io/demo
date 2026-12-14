@@ -1,0 +1,144 @@
+<!doctype html>
+<html><head><title>perf: lines</title>
+<script src="../common.js"></script>
+<style>
+  body { margin: 8px; font-family: sans-serif; }
+  #thread { width: 700px; }
+  .comment { margin: 0 0 12px; padding: 6px; }
+  .comment header { font-size: 13px; }
+  .comment .body { line-height: 1.4; }
+  .comment footer a { margin-right: 8px; }
+  #products { display: flex; flex-wrap: wrap; gap: 10px; }
+  .product { width: 180px; }
+  .product h3 { font-size: 15px; margin: 4px 0; }
+  .product .price { font-weight: bold; }
+  #legacy td { padding: 2px 6px; vertical-align: top; }
+  #offices { width: 900px; }
+  .office { float: left; width: 280px; margin-right: 10px; font-style: normal; }
+  #poem { white-space: normal; }
+</style>
+</head><body>
+<div id="thread"></div>
+<div id="products"></div>
+<table id="legacy"><tbody></tbody></table>
+<div id="offices"></div>
+<p id="poem"></p>
+<script>
+// <br> where sites put it: forum comments (paragraphs as text runs between
+// <br><br>, a signature after one, inline links and emphasis between
+// breaks), product titles broken over two lines in a wrapping flex grid,
+// table cells of an old-school layout, addresses in floats closed by an
+// old-school <br style="clear: both"> clearfix, and a poem of 400 short
+// lines. Then what sites do around them: read every box (top and left, so
+// a box after a break starts its line again), load more comments and read
+// the last one, edit a comment's text and read the comments below it, open
+// "show more" (text with breaks appended to a comment), and remove breaks.
+(async () => {
+  const words = ['lorem', 'ipsum', 'dolor', 'sit', 'amet', 'consectetur', 'adipiscing', 'elit', 'sed', 'do', 'eiusmod', 'tempor'];
+  const sentence = (n) => {
+    let s = '';
+    for (let i = 0; i < n; i++) s += (i ? ' ' : '') + words[Math.floor(rand() * words.length)];
+    return s;
+  };
+
+  const thread = document.getElementById('thread');
+  const addComment = (i) => {
+    const c = document.createElement('article');
+    c.className = 'comment';
+    // Paragraphs are text runs between <br><br>; a quote, a link and a
+    // signature are inline boxes between breaks
+    let body = '';
+    const paras = 1 + (i % 4);
+    for (let p = 0; p < paras; p++) {
+      if (p) body += '<br><br>';
+      body += sentence(6 + (i + p) % 30);
+      if ((i + p) % 3 === 0) body += ' <a href="#">' + sentence(2) + '</a>';
+      if ((i + p) % 5 === 0) body += '<br><i>' + sentence(4) + '</i>';
+    }
+    body += '<br>--<br><span class="sig">' + sentence(3) + '</span>';
+    c.innerHTML = '<header><b>user' + i + '</b> <time>2 hours ago</time></header><div class="body">' + body + '</div><footer><a href="#">Reply</a><a href="#">Share</a></footer>';
+    thread.appendChild(c);
+    return c;
+  };
+  for (let i = 0; i < 400; i++) addComment(i);
+
+  const products = document.getElementById('products');
+  for (let i = 0; i < 300; i++) {
+    const p = document.createElement('div');
+    p.className = 'product';
+    p.innerHTML = '<h3>' + sentence(3) + '<br>' + sentence(2) + '</h3><span class="price">$' + (i + 9) + '.99</span><br><small>Free shipping<br>Ships in ' + (1 + i % 5) + ' days</small>';
+    products.appendChild(p);
+  }
+
+  const rows = document.querySelector('#legacy tbody');
+  for (let i = 0; i < 150; i++) {
+    const tr = document.createElement('tr');
+    tr.innerHTML = '<td><b>' + sentence(2) + '</b><br>' + sentence(3) + '</td><td>' + sentence(4) + '<br>' + sentence(4) + '<br>' + sentence(2) + '</td><td>' + (i * 3) + '<br>units</td>';
+    rows.appendChild(tr);
+  }
+
+  const offices = document.getElementById('offices');
+  for (let i = 0; i < 90; i++) {
+    const a = document.createElement('address');
+    a.className = 'office';
+    a.innerHTML = '<b>Office ' + i + '</b><br>' + (i + 1) + ' Main Street<br>Suite ' + (100 + i) + '<br>Springfield<br><a href="#">Directions</a>';
+    offices.appendChild(a);
+    if (i % 3 === 2) offices.appendChild(document.createElement('br')).style.clear = 'both';
+  }
+
+  const poem = document.getElementById('poem');
+  let verse = '';
+  for (let i = 0; i < 400; i++) verse += (i ? '<br>' : '') + sentence(3 + i % 5) + ((i % 4 === 3) ? '<br>' : '');
+  poem.innerHTML = verse;
+
+  // ?only=<step> runs one step: pass (cold and warm, every element), more,
+  // edit, expand, unbreak.
+  const only = new URLSearchParams(location.search).get('only');
+  const runs = (step) => only === null || only === step;
+  const comments = thread.children;
+  let sink = 0;
+
+  for (let p = 0; runs('pass') && p < 2; p++) {
+    for (const el of document.body.getElementsByTagName('*')) {
+      const r = el.getBoundingClientRect();
+      sink += r.top + r.left + r.height;
+    }
+  }
+
+  // Infinite scroll: a page of comments appended, the last one read.
+  for (let i = 0; runs('more') && i < 10; i++) {
+    let last;
+    for (let j = 0; j < 20; j++) last = addComment(400 + i * 20 + j);
+    sink += last.getBoundingClientRect().top + last.querySelector('.sig').getBoundingClientRect().left;
+  }
+
+  // A comment's text edited (the first run of its body): the comments below
+  // move.
+  for (let i = 0; runs('edit') && i < 100; i++) {
+    const body = comments[(i * 3) % 400].querySelector('.body');
+    body.firstChild.data = sentence(10 + i % 40);
+    sink += comments[399 - (i % 50)].getBoundingClientRect().top;
+    sink += body.lastElementChild.getBoundingClientRect().left;
+  }
+
+  // "Show more": text with breaks appended to a comment's body.
+  for (let i = 0; runs('expand') && i < 60; i++) {
+    const body = comments[(i * 7) % 400].querySelector('.body');
+    body.insertAdjacentHTML('beforeend', '<br><br>' + sentence(12) + '<br>' + sentence(5));
+    sink += comments[399 - (i % 50)].getBoundingClientRect().top;
+    sink += body.getBoundingClientRect().height;
+  }
+
+  // A break removed (a line joined to the one before it), the lines below
+  // read.
+  const breaks = Array.from(poem.getElementsByTagName('br'));
+  for (let i = 0; runs('unbreak') && i < 80; i++) {
+    breaks[i * 5].remove();
+    sink += poem.lastChild.parentNode.getBoundingClientRect().height;
+    sink += document.getElementById('offices').getBoundingClientRect().top;
+  }
+
+  window.__resolve({ n: document.getElementsByTagName('*').length, brs: document.getElementsByTagName('br').length, comments: comments.length, sink: Math.round(sink) });
+})();
+</script>
+</body></html>

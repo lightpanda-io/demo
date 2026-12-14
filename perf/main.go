@@ -79,6 +79,7 @@ var scenarios = []scenario{
 	{name: "flex", iters: 2, gate: gateInstructions},
 	{name: "wrap", iters: 2, gate: gateInstructions},
 	{name: "heights", iters: 2, gate: gateInstructions},
+	{name: "lines", iters: 2, gate: gateInstructions},
 	{name: "positioned", iters: 2, gate: gateInstructions},
 	{name: "vars", iters: 2, gate: gateInstructions},
 	{name: "computed", flags: []string{"--experimental-features", "computedstyle"}, iters: 2, gate: gateInstructions},
