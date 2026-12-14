@@ -111,6 +111,11 @@ const scenarios = {
     check(res.n === 8820 && res.cards === 1200, 'unexpected heights result', res);
     return res;
   },
+  lines: async (page) => {
+    const res = await perfPage(page, '/perf/lines/');
+    check(res.n === 14222 && res.brs === 5789 && res.comments === 600, 'unexpected lines result', res);
+    return res;
+  },
   // covered (hits landing in the fixed inset:0 modal) follows how real the
   // layout is, so it's reported, not checked.
   positioned: async (page) => {
