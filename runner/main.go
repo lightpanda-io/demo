@@ -217,6 +217,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		{Bin: "node", Args: []string{"playwright/session_id.js"}},
 		{Bin: "node", Args: []string{"playwright/debugger.js"}},
 		{Bin: "node", Args: []string{"playwright/multi_targets.js"}},
+		{Bin: "node", Args: []string{"playwright/popup.js"}},
 		{Bin: "node", Args: []string{"puppeteer/bidi/dump.js"}},
 		{Bin: "node", Args: []string{"puppeteer/bidi/content.js"}, Env: []string{"RUNS=10"}},
 		{Bin: "node", Args: []string{"puppeteer/bidi/click.js"}},
