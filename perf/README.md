@@ -65,6 +65,15 @@ Pages live in `public/perf/<name>/`. Each exposes `window.__perf`, a promise
 that resolves with counters once the page's work is done, so the driver waits
 with a single Runtime.evaluate and no polling.
 
+Every page that loads `common.js` (all but `network` and `frames`) gets a
+base theme first in `<head>`: Bootstrap's reboot, a token layer through
+`var()` and a few utilities (box-sizing, a 62.5% root with the body set by
+the `font` shorthand, rem/em/vw sizes, line-height). A scenario still adds
+the rules its feature needs, but none of them runs on a page without the
+declarations every real site has. A cascade group that skips its work when no
+rule declares its properties would otherwise look free in every scenario but
+its own. Added 2026-12-15: history before that date isn't comparable.
+
 | scenario | what | gate |
 |---|---|---|
 | idle | connect, open and close a page | baseline only |
