@@ -217,7 +217,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			// apply filters (include patterns)
 			matchFilter := false
 			for _, filter := range filters {
-				if strings.Contains(t.URL, filter) {
+				if strings.HasPrefix(t.URL, filter) {
 					matchFilter = true
 					break
 				}
