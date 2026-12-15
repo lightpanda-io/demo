@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <title>AX heading level</title>
+</head>
+<body>
+  <h3 aria-label="Plain h3">x</h3>
+  <h3 aria-label="Overridden h3" aria-level="5">x</h3>
+  <div role="heading" aria-label="Role heading level" aria-level="4">x</div>
+  <div role="heading" aria-label="Role heading implicit">x</div>
+  <h2 aria-label="Out of range h2" aria-level="10">x</h2>
+  <div role="heading" aria-label="Out of range role" aria-level="10">x</div>
+  <div role="heading" aria-label="Zero level" aria-level="0">x</div>
+  <h4 aria-label="Garbage level" aria-level="abc">x</h4>
+  <h4 aria-label="Loose level" aria-level=" +3x">x</h4>
+  <h5 aria-label="Empty level" aria-level="">x</h5>
+  <h1 role="button" aria-label="Button h1" aria-level="3">x</h1>
+</body>
+</html>
