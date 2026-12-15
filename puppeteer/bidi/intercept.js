@@ -158,7 +158,11 @@ await page.close();
   const password = 'secret';
   const expected = 'Basic ' + Buffer.from(`${username}:${password}`).toString('base64');
   const server = http.createServer((req, res) => {
-    if (req.headers.authorization === expected) {
+    // --obey-robots fetches robots.txt first, and reads a 401 as unreachable.
+    if (req.url === '/robots.txt') {
+      res.writeHead(404);
+      res.end();
+    } else if (req.headers.authorization === expected) {
       res.writeHead(200, {'content-type': 'text/html'});
       res.end('<p id="welcome">Welcome, panda</p>');
     } else {

@@ -81,6 +81,9 @@ func (s *Server) HandleHTTP(ctx context.Context, cli net.Conn) error {
 			return fmt.Errorf("connect ok: %w", err)
 		}
 	} else {
+		// The connection is piped to this one server once the request is
+		// forwarded, so the client must not reuse it for another request.
+		req.Close = true
 		// forward the request to the server.
 		if err := req.Write(srv); err != nil {
 			_ = writeResp(cli, http.StatusBadGateway)
