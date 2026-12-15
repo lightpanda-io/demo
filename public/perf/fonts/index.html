@@ -1,0 +1,156 @@
+<!doctype html>
+<html><head><title>perf: fonts</title>
+<script src="../common.js"></script>
+<style>
+  /* Typography the way sites ship it: a 62.5% root so 1rem = 10px, the body
+     set with the font shorthand, a rem type scale, fluid headlines in
+     calc(rem + vw), em-relative inline elements, component and utility
+     classes that each set a size. */
+  html { font-size: 62.5%; }
+  body { font: 1.6rem/1.5 system-ui, sans-serif; margin: 0; }
+  h1 { font-size: calc(2.4rem + 1.5vw); margin: 0 0 1rem; }
+  h2 { font-size: 2.4rem; margin: 2rem 0 1rem; }
+  h3 { font-size: 2rem; }
+  h4 { font-size: 1.8rem; }
+  small, .small { font-size: .875em; }
+  code, kbd { font-size: .875em; }
+  pre { font-size: 1.3rem; }
+  .hero__title { font-size: calc(3rem + 2vw); }
+  .hero__lead { font-size: clamp(1.6rem, 1.2rem + 1vw, 2.2rem); }
+  .nav a { font-size: 1.4rem; }
+  .nav .nav__sub a { font-size: 1.2rem; }
+  .article p { font-size: 1.8rem; }
+  .article .caption { font-size: 1.3rem; }
+  .card { width: 280px; display: inline-block; vertical-align: top; margin: 8px; }
+  .card__title { font-size: 1.8rem; margin: .5em 0; }
+  .card__meta { font-size: 1.2rem; }
+  .card__body { font-size: 1.4rem; }
+  .card__price { font-size: 2em; }
+  .card--featured .card__title { font-size: 2.6rem; }
+  .btn { font-size: 1.4rem; padding: .5em 1em; }
+  .btn--lg { font-size: 1.8rem; }
+  .badge { font-size: 75%; }
+  .compact { font-size: 1.4rem; }
+  .compact .card__body { font-size: 1.2rem; }
+  .compact .article p { font-size: 1.5rem; }
+  .text-xs { font-size: 1.2rem; } .text-sm { font-size: 1.4rem; } .text-base { font-size: 1.6rem; }
+  .text-lg { font-size: 1.8rem; } .text-xl { font-size: 2rem; } .text-2xl { font-size: 2.4rem; }
+  .fs-1 { font-size: calc(1.375rem + 1.5vw); } .fs-2 { font-size: calc(1.325rem + .9vw); }
+  .fs-3 { font-size: calc(1.3rem + .6vw); } .fs-4 { font-size: calc(1.275rem + .3vw); }
+  .fs-5 { font-size: 1.25rem; } .fs-6 { font-size: 1rem; }
+</style>
+</head><body>
+<header class="nav"></header>
+<section class="hero"></section>
+<main class="article"></main>
+<div id="cards"></div>
+<footer id="foot"></footer>
+<script>
+// Font sizes from style sheets on a page that reads layout: a nav, a hero
+// with fluid headlines, an article (headings, paragraphs with small, code,
+// kbd, links and badges, captions, a pre), 600 product cards with their own
+// title/meta/body/price/button sizes, 300 component classes that each set a
+// size and only some of which match, and addStylesheet's rules. Then: read
+// every box (cold and warm), toggle a body class that resizes all text,
+// feature cards (a bigger title), append cards, insert a font-size rule (every
+// size cascades again), and read getComputedStyle's fontSize.
+(async () => {
+  const words = ['lorem', 'ipsum', 'dolor', 'sit', 'amet', 'consectetur', 'adipiscing', 'elit', 'sed', 'do', 'eiusmod', 'tempor'];
+  const sentence = (n) => {
+    let s = '';
+    for (let i = 0; i < n; i++) s += (i ? ' ' : '') + words[Math.floor(rand() * words.length)];
+    return s;
+  };
+
+  // Component bundles: 300 classes, each sized, a third used on the page
+  let extra = '';
+  for (let i = 0; i < 300; i++) {
+    const size = ['1.2rem', '1.4rem', '.875em', '1.125em', '120%', 'calc(1rem + .5vw)', '16px', 'larger'][i % 8];
+    extra += `.c-${i}__label{font-size:${size}}\n.c-${i} .c-${i}__text{font-size:${size};margin:2px}\n`;
+  }
+  addStylesheet(40, extra);
+
+  const nav = document.querySelector('.nav');
+  let navHtml = '';
+  for (let i = 0; i < 12; i++) {
+    navHtml += '<div><a href="#">' + sentence(1) + '</a><div class="nav__sub">';
+    for (let j = 0; j < 6; j++) navHtml += '<a href="#">' + sentence(2) + '</a> ';
+    navHtml += '</div></div>';
+  }
+  nav.innerHTML = navHtml;
+
+  document.querySelector('.hero').innerHTML = '<h1 class="hero__title">' + sentence(5) + '</h1><p class="hero__lead">' + sentence(20) + '</p><a class="btn btn--lg" href="#">' + sentence(2) + '</a>';
+
+  const article = document.querySelector('.article');
+  let html = '<h1>' + sentence(6) + '</h1>';
+  for (let s = 0; s < 40; s++) {
+    html += '<h2>' + sentence(4) + '</h2>';
+    for (let p = 0; p < 5; p++) {
+      html += '<p>' + sentence(15) + ' <small>' + sentence(3) + '</small> ' + sentence(8) + ' <code>' + sentence(1) + '</code> <a href="#">' + sentence(2) + '</a> <span class="badge">' + sentence(1) + '</span> <span class="c-' + ((s * 5 + p) % 100) + '"><span class="c-' + ((s * 5 + p) % 100) + '__text">' + sentence(4) + '</span></span> ' + sentence(10) + '</p>';
+    }
+    if (s % 4 === 0) html += '<h3>' + sentence(3) + '</h3><pre>' + sentence(8) + '\n' + sentence(6) + '</pre><p class="caption">' + sentence(10) + '</p>';
+    if (s % 6 === 0) html += '<h4>' + sentence(3) + '</h4><p class="fs-' + (1 + s % 6) + '">' + sentence(12) + ' <kbd>Ctrl</kbd></p>';
+  }
+  article.innerHTML = html;
+
+  const cards = document.getElementById('cards');
+  const addCard = (i) => {
+    const c = document.createElement('div');
+    c.className = 'card';
+    c.innerHTML = '<h3 class="card__title">' + sentence(4) + '</h3><div class="card__meta"><span class="c-' + (i % 100) + '__label">' + sentence(2) + '</span> <small>' + sentence(2) + '</small></div><p class="card__body text-' + ['xs', 'sm', 'base', 'lg', 'xl', '2xl'][i % 6] + '">' + sentence(18) + '</p><div class="card__price">$' + (i + 9) + '.99</div><a class="btn" href="#">' + sentence(2) + '</a>';
+    cards.appendChild(c);
+    return c;
+  };
+  for (let i = 0; i < 600; i++) addCard(i);
+
+  document.getElementById('foot').innerHTML = '<p class="text-xs">' + sentence(30) + '</p><p class="small">' + sentence(20) + '</p>';
+
+  // ?only=<step> runs one step: pass, theme, feature, more, rule, computed
+  const only = new URLSearchParams(location.search).get('only');
+  const runs = (step) => only === null || only === step;
+  let sink = 0;
+
+  for (let p = 0; runs('pass') && p < 2; p++) {
+    for (const el of document.body.getElementsByTagName('*')) {
+      const r = el.getBoundingClientRect();
+      sink += r.top + r.height;
+    }
+  }
+
+  // A density/theme switch on body: every size below it changes
+  const last = () => cards.lastElementChild;
+  for (let i = 0; runs('theme') && i < 10; i++) {
+    document.body.classList.toggle('compact');
+    sink += last().getBoundingClientRect().top + article.lastElementChild.getBoundingClientRect().top;
+  }
+
+  // Featured cards: a bigger title, the card's line and the ones below move
+  for (let i = 0; runs('feature') && i < 100; i++) {
+    cards.children[(i * 7) % 600].classList.toggle('card--featured');
+    sink += last().getBoundingClientRect().top;
+  }
+
+  // Infinite scroll: pages of cards appended, the last one read
+  for (let i = 0; runs('more') && i < 10; i++) {
+    let c;
+    for (let j = 0; j < 20; j++) c = addCard(600 + i * 20 + j);
+    sink += c.getBoundingClientRect().top;
+  }
+
+  // A rule inserted (a theme loading late): every size cascades again
+  const sheet = document.styleSheets[document.styleSheets.length - 1];
+  for (let i = 0; runs('rule') && i < 10; i++) {
+    sheet.insertRule(`.late-${i} { font-size: ${10 + i}px }`, sheet.cssRules.length);
+    sink += last().getBoundingClientRect().top;
+  }
+
+  // getComputedStyle's fontSize on every fourth element
+  if (runs('computed')) {
+    const all = document.body.getElementsByTagName('*');
+    for (let i = 0; i < all.length; i += 4) sink += parseFloat(getComputedStyle(all[i]).fontSize);
+  }
+
+  window.__resolve({ n: document.getElementsByTagName('*').length, cards: cards.children.length, sink: Math.round(sink) });
+})();
+</script>
+</body></html>
