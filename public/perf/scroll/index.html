@@ -1,0 +1,153 @@
+<!doctype html>
+<html><head><title>perf: scroll</title>
+<script src="../common.js"></script>
+<style>
+html, body { height: 100%; }
+.shell { display: flex; height: 100%; }
+.nav { width: 240px; flex: none; overflow-y: auto; }
+.nav a { display: block; height: 28px; }
+.pane { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.chat { flex: 1; min-height: 0; overflow-y: auto; padding: 8px; }
+.msg { position: relative; padding: 4px 8px; margin-bottom: 4px; }
+.msg .time { position: absolute; top: 2px; right: 4px; }
+.virtual { position: relative; height: 400px; overflow-y: auto; }
+.virtual .spacer { height: 24000px; }
+.virtual .vrow { position: absolute; left: 0; right: 0; height: 40px; }
+.carousel { display: flex; gap: 8px; width: 600px; overflow-x: auto; }
+.carousel .slide { flex: none; width: 180px; height: 120px; }
+.feed { height: 300px; overflow: auto; }
+.feed .post { height: 60px; }
+</style>
+</head><body>
+<script>
+// Scroll containers as apps use them (lightpanda#4171): a sidebar and a chat
+// pane in a flex shell, a virtualized list of absolute rows, a carousel, a
+// panel that loads more at its end. Every scroll write is clamped to what
+// the container holds (its content, padding and absolute boxes), and every
+// read after one goes through the containers' scroll shift.
+// Fixed iteration counts: how far a scroll lands follows how real the
+// layout is, the work done doesn't. `?only=<step>` runs one step.
+(async () => {
+  addStylesheet(100);
+  const only = new URLSearchParams(location.search).get('only');
+  const run = (name) => only === null || only === name;
+  let sink = 0;
+  const probe = {};
+
+  const shell = document.createElement('div');
+  shell.className = 'shell';
+  shell.innerHTML = '<nav class="nav"></nav><div class="pane"><header>title</header><div class="chat"></div><footer><input></footer></div>';
+  document.body.appendChild(shell);
+  const nav = shell.querySelector('.nav');
+  const chat = shell.querySelector('.chat');
+  for (let i = 0; i < 400; i++) {
+    const a = document.createElement('a');
+    a.href = '#';
+    a.id = 'n' + i;
+    a.textContent = 'channel ' + i;
+    nav.appendChild(a);
+  }
+  const message = (i) => {
+    const m = document.createElement('div');
+    m.className = 'msg';
+    m.innerHTML = `<b>user${i % 17}</b> <span>message number ${i}, with some words in it</span><i class="time">${i % 60}m</i>`;
+    return m;
+  };
+  for (let i = 0; i < 300; i++) chat.appendChild(message(i));
+  buildDocument(1000);
+
+  // A message arrives: append it, stick to the bottom, read where it is.
+  if (run('chat')) {
+    for (let i = 0; i < 200; i++) {
+      const m = chat.appendChild(message(300 + i));
+      chat.scrollTop = chat.scrollHeight;
+      sink += m.getBoundingClientRect().top + m.lastChild.getBoundingClientRect().left;
+    }
+    probe.chat = chat.scrollTop;
+  }
+
+  // A driver's click on a sidebar link: scroll it into view, hit test its
+  // centre (Playwright's actionability check).
+  if (run('nav')) {
+    let hits = 0;
+    for (let i = 0; i < 200; i++) {
+      const a = nav.children[(i * 131) % 400];
+      a.scrollIntoView({ block: 'nearest' });
+      const r = a.getBoundingClientRect();
+      if (document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === a) hits++;
+    }
+    probe.nav = hits;
+  }
+
+  // A virtualized list: 30 absolute rows recycled under a tall spacer, moved
+  // to the window the scroll shows, then measured.
+  if (run('virtual')) {
+    const list = document.createElement('div');
+    list.className = 'virtual';
+    list.innerHTML = '<div class="spacer"></div>';
+    const rows = [];
+    for (let i = 0; i < 30; i++) {
+      const row = list.appendChild(document.createElement('div'));
+      row.className = 'vrow';
+      rows.push(row);
+    }
+    document.body.appendChild(list);
+    for (let step = 0; step < 300; step++) {
+      list.scrollTop = step * 75;
+      const first = Math.floor(list.scrollTop / 40);
+      for (let j = 0; j < rows.length; j++) {
+        rows[j].style.top = ((first + j) * 40) + 'px';
+        rows[j].textContent = 'row ' + (first + j);
+      }
+      sink += rows[step % rows.length].getBoundingClientRect().top + list.scrollHeight - list.clientHeight;
+    }
+    probe.virtual = list.scrollTop;
+  }
+
+  // A carousel's next button: scroll by one slide, read the slide in view.
+  if (run('carousel')) {
+    const track = document.createElement('div');
+    track.className = 'carousel';
+    for (let i = 0; i < 40; i++) {
+      const slide = track.appendChild(document.createElement('div'));
+      slide.className = 'slide';
+      slide.textContent = 'slide ' + i;
+    }
+    document.body.appendChild(track);
+    for (let i = 0; i < 150; i++) {
+      track.scrollBy({ left: i % 30 === 29 ? -10000 : 188 });
+      const slide = track.children[Math.floor(track.scrollLeft / 188)] || track.firstChild;
+      sink += slide.getBoundingClientRect().left + track.scrollLeft;
+    }
+    probe.carousel = track.scrollLeft;
+  }
+
+  // Counted before the feed, whose page count follows the layout
+  const n = document.getElementsByTagName('*').length;
+
+  // Load more at the end of a panel: scroll to the bottom, append a page
+  // when the end shows, again.
+  if (run('feed')) {
+    const feed = document.createElement('div');
+    feed.className = 'feed';
+    document.body.appendChild(feed);
+    let pages = 0;
+    for (let i = 0; i < 40; i++) {
+      feed.scrollTop = feed.scrollHeight;
+      if (feed.scrollTop + feed.clientHeight >= feed.scrollHeight - 100) {
+        for (let j = 0; j < 20; j++) {
+          const post = feed.appendChild(document.createElement('div'));
+          post.className = 'post';
+          post.textContent = 'post ' + (pages * 20 + j);
+        }
+        pages++;
+      }
+      sink += feed.lastChild.getBoundingClientRect().top;
+    }
+    probe.feed = pages;
+  }
+
+  window.__resolve({ n, probe, sink: Math.round(sink) });
+})();
+</script>
+</body></html>

@@ -128,6 +128,13 @@ const scenarios = {
     check(res.n === 9375, 'unexpected positioned result', res);
     return res;
   },
+  // probe (where each step's scroll lands, how many feed pages loaded) follows
+  // how real the layout is, so it's reported, not checked.
+  scroll: async (page) => {
+    const res = await perfPage(page, '/perf/scroll/');
+    check(res.n === 3504, 'unexpected scroll result', res);
+    return res;
+  },
   // probe (what the variables resolve to) follows how real the layout is, so
   // it's reported, not checked.
   vars: async (page) => {
