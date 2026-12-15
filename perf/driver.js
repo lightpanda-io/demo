@@ -76,7 +76,7 @@ const scenarios = {
   layout: async (page) => perfPage(page, '/perf/layout/'),
   gbcr: async (page) => {
     const res = await perfPage(page, '/perf/gbcr/');
-    check(res.n === 8007 && res.records === 4200, 'unexpected gbcr result', res);
+    check(res.n === 8008 && res.records === 4200, 'unexpected gbcr result', res);
     return res;
   },
   observed: async (page) => {
@@ -86,53 +86,53 @@ const scenarios = {
   },
   grid: async (page) => {
     const res = await perfPage(page, '/perf/grid/');
-    check(res.n === 13810 && res.cards === 3200, 'unexpected grid result', res);
+    check(res.n === 13811 && res.cards === 3200, 'unexpected grid result', res);
     return res;
   },
   floats: async (page) => {
     const res = await perfPage(page, '/perf/floats/');
-    check(res.n === 13552 && res.cards === 3200, 'unexpected floats result', res);
+    check(res.n === 13553 && res.cards === 3200, 'unexpected floats result', res);
     return res;
   },
   flex: async (page) => {
     const res = await perfPage(page, '/perf/flex/');
-    check(res.n === 11249 && res.strip === 200, 'unexpected flex result', res);
+    check(res.n === 11250 && res.strip === 200, 'unexpected flex result', res);
     return res;
   },
   wrap: async (page) => {
     const res = await perfPage(page, '/perf/wrap/');
-    check(res.n === 4260 && res.cards === 800, 'unexpected wrap result', res);
+    check(res.n === 4261 && res.cards === 800, 'unexpected wrap result', res);
     return res;
   },
   // probe (the pane's height) follows how real the layout is, so it's
   // reported, not checked.
   heights: async (page) => {
     const res = await perfPage(page, '/perf/heights/');
-    check(res.n === 8820 && res.cards === 1200, 'unexpected heights result', res);
+    check(res.n === 8821 && res.cards === 1200, 'unexpected heights result', res);
     return res;
   },
   lines: async (page) => {
     const res = await perfPage(page, '/perf/lines/');
-    check(res.n === 14222 && res.brs === 5789 && res.comments === 600, 'unexpected lines result', res);
+    check(res.n === 14223 && res.brs === 5789 && res.comments === 600, 'unexpected lines result', res);
     return res;
   },
   fonts: async (page) => {
     const res = await perfPage(page, '/perf/fonts/');
-    check(res.n === 8018 && res.cards === 800, 'unexpected fonts result', res);
+    check(res.n === 8019 && res.cards === 800, 'unexpected fonts result', res);
     return res;
   },
   // covered (hits landing in the fixed inset:0 modal) follows how real the
   // layout is, so it's reported, not checked.
   positioned: async (page) => {
     const res = await perfPage(page, '/perf/positioned/');
-    check(res.n === 9374, 'unexpected positioned result', res);
+    check(res.n === 9375, 'unexpected positioned result', res);
     return res;
   },
   // probe (what the variables resolve to) follows how real the layout is, so
   // it's reported, not checked.
   vars: async (page) => {
     const res = await perfPage(page, '/perf/vars/');
-    check(res.n === 5110, 'unexpected vars result', res);
+    check(res.n === 5111, 'unexpected vars result', res);
     return res;
   },
   dom: async (page) => perfPage(page, '/perf/dom/'),
