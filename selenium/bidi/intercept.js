@@ -272,7 +272,12 @@ try {
   const password = 'secret';
   const expected = 'Basic ' + Buffer.from(`${username}:${password}`).toString('base64');
   const server = http.createServer((req, res) => {
-    if (req.headers.authorization === expected) {
+    // Outside the auth: with --obey-robots, a 401 on robots.txt blocks the
+    // whole host.
+    if (req.url === '/robots.txt') {
+      res.writeHead(404);
+      res.end();
+    } else if (req.headers.authorization === expected) {
       res.writeHead(200, { 'content-type': 'text/html' });
       res.end('<p id="welcome">Welcome, panda</p>');
     } else {
