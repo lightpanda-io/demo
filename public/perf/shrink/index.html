@@ -1,0 +1,103 @@
+<!doctype html>
+<html><head><title>perf: shrink</title>
+<script src="../common.js"></script>
+<style>
+.tabs { display: flex; list-style: none; margin: 0; padding: 0; width: 1000px; }
+.tabs li { display: flex; flex-direction: column; flex: 1; padding: 12px; position: relative; }
+.tabs button { display: flex; flex-direction: column; text-align: left; }
+.tabs button::after { content: ''; position: absolute; inset: 0; }
+.side { width: 250px; }
+.chip { display: inline-block; padding: 2px 6px; margin: 2px; }
+.menu-wrap { position: relative; width: 200px; }
+.menu { position: absolute; top: 100%; }
+.figs { width: 400px; }
+.fig { float: left; margin: 4px; }
+.teasers { display: flex; flex-wrap: wrap; width: 850px; }
+.teaser { width: 415px; }
+.teaser .img { height: 40px; }
+.prose { width: 500px; }
+.cells { width: 600px; }
+</style>
+</head><body>
+<script>
+// Shrink-to-fit boxes whose text is wider than the space they have, so it
+// wraps there: tab buttons in column flex items (sanity.io), chips in a
+// sidebar, absolute dropdown menus, floated figures with captions, inline
+// links around block teasers (nrk.no), long links in prose, table cells.
+// Then: cold and warm passes, the sidebar resized with every chip read,
+// labels edited, centre hit tests on the buttons and teasers, tab groups and
+// teasers appended. `probe` = centre hits that land in their own element,
+// which follows how real the layout is.
+(async () => {
+  addStylesheet(100);
+  const words = (n) => { let s = ''; for (let i = 0; i < n; i++) s += ['context', 'agents', 'team', 'answer', 'content', 'model', 'work', 'shape'][(i * 5 + n) % 8] + ' '; return s; };
+  const root = document.createElement('div');
+  document.body.appendChild(root);
+  const add = (cls, html) => { const d = document.createElement('div'); d.className = cls; d.innerHTML = html; root.appendChild(d); return d; };
+
+  const tabGroup = (g) => '<ul class="tabs">' + [0, 1, 2, 3].map(i => `<li><button type="button"><b>${words(2)}</b><span>${words(12 + (g + i) % 6)}</span></button><a href="#">more ${g}.${i}</a></li>`).join('') + '</ul>';
+  const tabs = add('tabsec', Array.from({ length: 150 }, (_, g) => tabGroup(g)).join(''));
+  const side = add('side', Array.from({ length: 600 }, (_, i) => `<span class="chip">${words(1 + i % 9)}</span>`).join(' '));
+  add('menus', Array.from({ length: 200 }, (_, i) => `<div class="menu-wrap"><a href="#">menu ${i}</a><div class="menu">${words(10 + i % 7)}</div></div>`).join(''));
+  add('figs', Array.from({ length: 300 }, (_, i) => `<div class="fig"><div style="width:${60 + i % 5 * 20}px;height:30px"></div>${words(8 + i % 10)}</div>`).join('') + '<div style="clear:both"></div>');
+  const teaserHtml = (i) => `<div class="teaser"><a href="#t${i}"><div class="img"></div><div>${words(14 + i % 8)}</div></a></div>`;
+  const teasers = add('teasers', Array.from({ length: 400 }, (_, i) => teaserHtml(i)).join(''));
+  add('prose', Array.from({ length: 300 }, (_, i) => `<p>${words(6)}<a href="#">${words(20 + i % 15)}</a> ${words(5)}<em>${words(12)}</em></p>`).join(''));
+  add('cells', '<table>' + Array.from({ length: 150 }, (_, i) => `<tr><td>${i}</td><td>${words(30 + i % 20)}</td><td>${words(3)}</td></tr>`).join('') + '</table>');
+
+  // ?only=<step> runs one step: pass, resize, edit, hit, more
+  const only = new URLSearchParams(location.search).get('only');
+  const runs = (step) => only === null || only === step;
+  let sink = 0, probe = 0;
+
+  for (let p = 0; runs('pass') && p < 2; p++) {
+    for (const el of root.getElementsByTagName('*')) {
+      const r = el.getBoundingClientRect();
+      sink += r.width + r.top;
+    }
+  }
+
+  // The sidebar narrows and widens: every chip's width and line again
+  const chips = side.children;
+  for (let i = 0; runs('resize') && i < 10; i++) {
+    side.style.width = (150 + (i % 5) * 50) + 'px';
+    for (let c = 0; c < chips.length; c += 3) sink += chips[c].getBoundingClientRect().width;
+  }
+
+  // A button's description changes, it and the row are read
+  const buttons = tabs.getElementsByTagName('button');
+  for (let i = 0; runs('edit') && i < 100; i++) {
+    const b = buttons[(i * 13) % buttons.length];
+    b.lastElementChild.textContent = words(8 + i % 12);
+    sink += b.getBoundingClientRect().width + b.parentElement.parentElement.getBoundingClientRect().height;
+  }
+
+  // A test clicking at the centre of tabs and teasers. The point is kept in
+  // the viewport, where a too-wide box's centre may not be, so every build
+  // hit tests the same number of times.
+  const hitCentre = (el) => {
+    el.scrollIntoView();
+    const r = el.getBoundingClientRect();
+    const x = Math.min(innerWidth - 1, Math.max(0, r.left + r.width / 2));
+    const y = Math.min(innerHeight - 1, Math.max(0, r.top + r.height / 2));
+    const hit = document.elementFromPoint(x, y);
+    if (hit && (hit === el || el.contains(hit))) probe++;
+  };
+  const links = teasers.getElementsByTagName('a');
+  for (let i = 0; runs('hit') && i < 150; i++) {
+    hitCentre(buttons[(i * 7) % buttons.length]);
+    hitCentre(links[(i * 11) % links.length]);
+  }
+  window.scrollTo(0, 0);
+
+  // More results: tab groups and teasers appended, the last of each read
+  for (let p = 0; runs('more') && p < 10; p++) {
+    tabs.insertAdjacentHTML('beforeend', tabGroup(1000 + p) + tabGroup(2000 + p));
+    for (let i = 0; i < 20; i++) teasers.insertAdjacentHTML('beforeend', teaserHtml(p * 20 + i));
+    sink += tabs.lastElementChild.lastElementChild.getBoundingClientRect().width + teasers.lastElementChild.firstElementChild.getBoundingClientRect().height;
+  }
+
+  window.__resolve({ n: document.getElementsByTagName('*').length, probe, sink: Math.round(sink) });
+})();
+</script>
+</body></html>
