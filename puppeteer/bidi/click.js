@@ -14,7 +14,7 @@
 'use strict'
 
 import assert from 'assert';
-import { connectBrowser } from './helpers.js'
+import { connectBrowser, waitFor } from './helpers.js'
 
 // The BiDi counterpart of puppeteer/click.js. page.mouse.click is
 // input.performActions (pointerMove, pointerDown, pointerUp) and the
@@ -42,6 +42,11 @@ await Promise.all([
 ]);
 
 assert.strictEqual(page.url(), 'http://127.0.0.1:1234/campfire-commerce/', 'The new page URL is not as expected.');
+
+// The price (XHR) and the reviews (fetch) are filled in by requests the page
+// starts during parsing; they don't delay `load`, so wait for them.
+await waitFor(page, () => document.querySelector('#product-price').textContent.length > 0, 'product price');
+await waitFor(page, () => document.querySelectorAll('#product-reviews > div').length === 3, 'product reviews');
 
 // ensure product's details is loaded
 const price = parseFloat(await page.evaluate(() => { return document.querySelector('#product-price').textContent.substring(1); }));
