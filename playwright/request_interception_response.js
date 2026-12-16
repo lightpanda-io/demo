@@ -98,7 +98,7 @@ try {
         assert.equal(response.status(), 200);
 
         await page.waitForFunction(() => {
-            return document.querySelector('#product-description').textContent.length > 0
+            return document.querySelector('#product-description').textContent !== 'Loading...'
                 && document.querySelectorAll('#product-reviews > div').length > 0;
         }, { timeout: 2000 });
         assert.equal(errors.length, 0, `interception failed: ${errors[0]}`);
