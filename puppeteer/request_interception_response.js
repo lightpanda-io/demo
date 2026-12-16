@@ -49,7 +49,7 @@ async function loadPage(url) {
 
     // product.json (XHR) and reviews.json (fetch) both settled.
     await page.waitForFunction(() => {
-        return document.querySelector('#product-description').textContent.length > 0
+        return document.querySelector('#product-description').textContent !== 'Loading...'
             && document.querySelectorAll('#product-reviews > div').length > 0;
     }, { timeout: 1000 });
 
