@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Account</title>
+</head>
+<body>
+  <p id="status">signed out</p>
+  <button id="signin">Sign in</button>
+  <a id="help" href="help.html" target="_blank">Help</a>
+  <script>
+    // The sign-in window reports back with postMessage, as OAuth popups do.
+    document.getElementById('signin').addEventListener('click', () => {
+      window.signin = window.open('signin.html', 'signin');
+    });
+    window.addEventListener('message', (e) => {
+      if (e.origin !== location.origin) {
+        return;
+      }
+      document.getElementById('status').textContent = 'signed in as ' + e.data.user;
+    });
+  </script>
+</body>
+</html>
