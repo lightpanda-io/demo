@@ -59,6 +59,15 @@ const scenarios = [
   // a small script and a large asset.
   { name: "blob-10k", path: "/caching/blob-10k.html", resource: "blob-10k.js" },
   { name: "blob-1m", path: "/caching/blob-1m.html", resource: "blob-1m.js" },
+  // 20 async 10KB scripts (blob-10k.js?n=1..20, each its own cache entry;
+  // see many-10k.html) in flight at once, so several cache writes can land
+  // in the same event-loop pass instead of one per navigation.
+  {
+    name: "many-10k",
+    path: "/caching/many-10k.html",
+    resource: "blob-10k.js",
+    count: 20,
+  },
 ];
 
 function stats(values) {
@@ -115,11 +124,25 @@ function collectEntries() {
 // requestStart after DNS+connect. Anchoring on requestStart would compare
 // a post-connect timestamp (cold) against a pre-connect one (warm); this
 // is valid cold vs warm, not just within one cache state.
-function resourceTiming(entries, resourceName) {
-  const r = entries.find(
-    (e) => e.entryType === "resource" && e.name.endsWith(resourceName),
+//
+// Matched on the URL path, so "blob-10k.js" also matches "blob-10k.js?n=3".
+// When a page loads `count` of them, this is the span from the first
+// fetchStart to the last responseEnd, and the page must have loaded
+// exactly that many.
+function resourceTiming(entries, resourceName, count = 1) {
+  const matches = entries.filter(
+    (e) =>
+      e.entryType === "resource" &&
+      new URL(e.name).pathname.endsWith("/" + resourceName),
   );
-  return r ? r.responseEnd - r.fetchStart : null;
+  if (matches.length !== count) {
+    throw new Error(
+      `expected ${count} ${resourceName} entries, got ${matches.length}`,
+    );
+  }
+  const start = Math.min(...matches.map((e) => e.fetchStart));
+  const end = Math.max(...matches.map((e) => e.responseEnd));
+  return end - start;
 }
 
 // Derives phase breakdown (ms) from a navigation entry: dns, connect,
@@ -217,13 +240,15 @@ async function runScenario(browser, scenario) {
 
   const coldResourceStats = stats(
     cold
-      .map((r) => resourceTiming(r.entries, scenario.resource))
-      .filter((v) => v !== null),
+      .map((r) =>
+        resourceTiming(r.entries, scenario.resource, scenario.count),
+      ),
   );
   const warmResourceStats = stats(
     warm
-      .map((r) => resourceTiming(r.entries, scenario.resource))
-      .filter((v) => v !== null),
+      .map((r) =>
+        resourceTiming(r.entries, scenario.resource, scenario.count),
+      ),
   );
 
   const phaseStats = (runsArr, phase) =>
@@ -238,7 +263,7 @@ async function runScenario(browser, scenario) {
   );
 
   console.log(
-    `${scenario.resource} request time (responseEnd - requestStart), ms:`,
+    `${scenario.resource}${scenario.count ? ` x${scenario.count}` : ""} request time (responseEnd - fetchStart), ms:`,
   );
   console.log("  cold:", coldResourceStats);
   console.log("  warm:", warmResourceStats);
