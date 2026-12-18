@@ -161,6 +161,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		{Bin: "node", Args: []string{"puppeteer/post_data.js"}},
 		{Bin: "node", Args: []string{"puppeteer/referrer.js"}},
 		{Bin: "node", Args: []string{"puppeteer/download.js"}},
+		{Bin: "node", Args: []string{"puppeteer/download_file_path.js"}},
 		{Bin: "node", Args: []string{"puppeteer/cookies.js"}},
 		{Bin: "node", Args: []string{"puppeteer/multi.js"}},
 		{Bin: "node", Args: []string{"puppeteer/frame.js"}},
