@@ -23,20 +23,29 @@ const SKIP_MARKER = /<meta\s+name=["']?lp-mode["']?\s+content=(["'])skipped:\s*(
 // it's tagged.
 function findTests(filter) {
   const root = path.join(browserRepo, TESTS_DIR);
-  return fs.readdirSync(root, { recursive: true })
+  const files = fs.readdirSync(root, { recursive: true })
     .filter((rel) => rel.endsWith('.html'))
     .filter((rel) => !filter || rel.includes(filter))
     .map((rel) => {
       const html = fs.readFileSync(path.join(root, rel), 'utf8');
       return {
         rel,
+        hint: html.includes('testing.js'),
         tagged: TEST_MARKER.test(html),
         skipped: html.match(SKIP_MARKER)?.[2],
         uses_onload: html.includes('testing.onload'),
       };
-    })
-    .filter((t) => filter || t.tagged)
-    .sort((a, b) => a.rel.localeCompare(b.rel));
+    });
+
+  if (!filter) {
+    files.forEach((t) => {
+       if (t.hint && !t.tagged && !t.skipped) {
+          console.warn('untagged test: ', t.rel);
+       }
+    });
+  }
+
+  return files.filter((t) => filter || t.tagged).sort((a, b) => a.rel.localeCompare(b.rel));
 }
 
 async function connect() {
@@ -169,6 +178,8 @@ const page = await context.newPage();
 
 const browserSession = await browser.target().createCDPSession();
 const pageSession = await page.createCDPSession();
+// Chrome fires no focus/blur events in a page whose window lost focus
+await pageSession.send('Emulation.setFocusEmulationEnabled', { enabled: true });
 const FIXTURE_ORIGINS = ['http://127.0.0.1:9582', 'http://localhost:9582'];
 // alert/confirm/prompt block until answered. Dismissing returns what
 // Lightpanda does headless: undefined, false, null. A dismissed beforeunload
