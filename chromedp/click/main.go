@@ -104,25 +104,30 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return fmt.Errorf("new tab: %w", err)
 	}
 
-	// Navigate and click on the link
-	err := chromedp.Run(ctx,
-		chromedp.Navigate(url),
-		chromedp.Click("a[href='campfire-commerce/']", chromedp.ByQuery),
-	)
-	if err != nil {
-		return fmt.Errorf("click: %w", err)
+	if err := chromedp.Run(ctx, chromedp.Navigate(url)); err != nil {
+		return fmt.Errorf("navigate: %w", err)
 	}
 
+	// Listen before clicking: the new page can load before Click returns.
+	//
 	// chromedp.WaitNewTarget is a higher level abstraction for this, but we
 	// need to start emiting Target events, specifically:
 	// https://chromedevtools.github.io/devtools-protocol/tot/Target/#event-targetCreated
 	// https://chromedevtools.github.io/devtools-protocol/tot/Target/#event-targetInfoChanged
-	clickComplete := make(chan struct{})
+	clickComplete := make(chan struct{}, 1)
 	chromedp.ListenTarget(ctx, func(ev any) {
 		if _, ok := ev.(*page.EventDomContentEventFired); ok {
-			clickComplete <- struct{}{}
+			// The callback must not block chromedp's event loop.
+			select {
+			case clickComplete <- struct{}{}:
+			default:
+			}
 		}
 	})
+
+	if err := chromedp.Run(ctx, chromedp.Click("a[href='campfire-commerce/']", chromedp.ByQuery)); err != nil {
+		return fmt.Errorf("click: %w", err)
+	}
 
 	select {
 	case <-clickComplete:
@@ -135,7 +140,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	var priceText string
 	var reviewNames []string
 	var reviewTexts []string
-	err = chromedp.Run(ctx,
+	err := chromedp.Run(ctx,
 		chromedp.Location(&currentURL),
 		chromedp.Text("#product-price", &priceText, chromedp.NodeVisible, chromedp.ByQuery),
 		chromedp.Evaluate(`Array.from(document.querySelectorAll('#product-reviews > div h4')).map(e => e.textContent)`, &reviewNames),
