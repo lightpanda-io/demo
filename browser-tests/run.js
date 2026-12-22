@@ -206,6 +206,9 @@ for (const { rel, tagged, skipped: reason, uses_onload } of tests) {
     permission: { name: 'geolocation' },
     setting: 'prompt',
   });
+  // Session history outlives a fixture too. At Chrome's 50 entry cap a push drops
+  // the oldest entry, and history.go() can land on an earlier fixture.
+  await pageSession.send('Page.resetNavigationHistory');
   const result = await runTest(page, rel, uses_onload);
   await closeOtherPages(context, page);
   if (result.ok) {
