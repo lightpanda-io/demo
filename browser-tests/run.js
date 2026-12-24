@@ -38,11 +38,14 @@ function findTests(filter) {
     });
 
   if (!filter) {
-    files.forEach((t) => {
-       if (t.hint && !t.tagged && !t.skipped) {
-          console.warn('untagged test: ', t.rel);
-       }
-    });
+    const untagged = files.filter((t) => t.hint && !t.tagged && t.skipped === undefined);
+    if (untagged.length !== 0) {
+      for (const t of untagged) {
+        console.error(`untagged test: ${t.rel}`);
+      }
+      console.error('add <meta name=lp-mode content=test>, or content="skipped: reason"');
+      process.exit(1);
+    }
   }
 
   return files.filter((t) => filter || t.tagged).sort((a, b) => a.rel.localeCompare(b.rel));
