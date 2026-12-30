@@ -1,0 +1,95 @@
+<!doctype html>
+<html><head><title>perf: generated</title>
+<script src="../common.js"></script>
+<style>
+.icon::before { display: inline-block; font-family: icons; content: "?"; }
+.clearfix::after { content: ""; display: block; clear: both; }
+.table-fix::before, .table-fix::after { content: " "; display: table; }
+.media { width: 300px; position: relative; }
+.media::after { content: ""; display: block; padding-bottom: 56.25%; }
+.media.square::after { padding-bottom: 100%; }
+.media a { position: absolute; bottom: 0; }
+.title::before { content: ""; display: block; height: 3px; margin-bottom: 4px; }
+.title.plain::before { display: none; }
+.overlay { position: relative; }
+.overlay::after { content: ""; position: absolute; inset: 0; }
+.col { float: left; width: 30%; }
+.bar { display: flex; width: 600px; }
+.bar::before { content: ""; width: 20px; }
+.bar::after { content: ""; flex: 1; }
+.stack { display: flex; flex-direction: column; width: 300px; }
+.stack::before { content: ""; height: 12px; }
+</style>
+</head><body>
+<script>
+// ::before and ::after boxes, next to an icon font's rules (hundreds that only
+// set a `content`): ratio spacers, title rules and clearfixes in block flows,
+// spacers in flex rows and columns, and overlays and icons, which take no
+// space. Then: cold and warm passes, the page's width changed (the ratio
+// spacers follow it), titles and icons toggled, content rules inserted one at
+// a time with a read after each (CSS-in-JS), cards appended. `probe` = boxes
+// as tall or as far along as in Chrome, which follows how real the layout is.
+(async () => {
+  let icons = '';
+  for (let i = 0; i < 600; i++) icons += `.i-${i}::before{content:"\\e${(100 + i).toString(16)}"}\n`;
+  addStylesheet(50, icons);
+  const root = document.createElement('div');
+  document.body.appendChild(root);
+
+  const card = (i) => `<div class="card-g overlay">
+    <h3 class="title${i % 4 === 0 ? ' plain' : ''}"><i class="icon i-${i % 600}"></i>Card ${i}</h3>
+    <div class="media${i % 5 === 0 ? ' square' : ''}"><a href="#${i}">watch</a></div>
+    <div class="clearfix"><div class="col">one</div><div class="col">two</div></div>
+    <div class="table-fix"><p>text ${i}</p></div>
+    <div class="bar"><span>left</span></div>
+    <div class="stack"><span>a</span><span>b</span></div>
+  </div>`;
+  root.innerHTML = Array.from({ length: 400 }, (_, i) => card(i)).join('');
+
+  // ?only=<step> runs one step: pass, resize, toggle, insert, more
+  const only = new URLSearchParams(location.search).get('only');
+  const runs = (step) => only === null || only === step;
+  let sink = 0, probe = 0;
+
+  for (let p = 0; runs('pass') && p < 2; p++) {
+    for (const el of root.getElementsByTagName('*')) {
+      const r = el.getBoundingClientRect();
+      sink += r.top + r.height;
+    }
+  }
+  const near = (a, b) => Math.abs(a - b) < 0.5;
+  for (const el of root.querySelectorAll('.media:not(.square)')) if (near(el.getBoundingClientRect().height, 168.75)) probe++;
+  for (const el of root.querySelectorAll('.bar > span')) if (near(el.getBoundingClientRect().left - el.parentNode.getBoundingClientRect().left, 20)) probe++;
+  for (const el of root.querySelectorAll('.stack')) if (near(el.firstElementChild.getBoundingClientRect().top - el.getBoundingClientRect().top, 12)) probe++;
+
+  const cards = root.children;
+  const medias = root.getElementsByClassName('media');
+  for (let i = 0; runs('resize') && i < 20; i++) {
+    for (let k = 0; k < 20; k++) medias[(i * 20 + k) % medias.length].style.width = (200 + (i % 5) * 30) + 'px';
+    sink += root.lastElementChild.getBoundingClientRect().top;
+  }
+
+  const titles = root.getElementsByClassName('title');
+  const allIcons = root.getElementsByClassName('icon');
+  for (let i = 0; runs('toggle') && i < 100; i++) {
+    titles[(i * 7) % titles.length].classList.toggle('plain');
+    allIcons[(i * 11) % allIcons.length].className = 'icon i-' + ((i * 13) % 600);
+    sink += cards[(i * 17) % cards.length].getBoundingClientRect().top;
+  }
+
+  const styled = document.head.appendChild(document.createElement('style'));
+  for (let i = 0; runs('insert') && i < 40; i++) {
+    styled.sheet.insertRule(`.css-${i}::before{content:"${i}"}`, styled.sheet.cssRules.length);
+    allIcons[i].classList.add('css-' + i);
+    sink += cards[i].getBoundingClientRect().height;
+  }
+
+  for (let i = 0; runs('more') && i < 40; i++) {
+    root.insertAdjacentHTML('beforeend', card(1000 + i));
+    sink += root.lastElementChild.getBoundingClientRect().top;
+  }
+
+  window.__resolve({ n: document.getElementsByTagName('*').length, probe, sink: Math.round(sink) });
+})();
+</script>
+</body></html>
