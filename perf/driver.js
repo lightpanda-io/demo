@@ -135,6 +135,12 @@ const scenarios = {
     check(res.n === 9290, 'unexpected shrink result', res);
     return res;
   },
+  // probe follows how real the layout is, so it's reported, not checked.
+  generated: async (page) => {
+    const res = await perfPage(page, '/perf/generated/');
+    check(res.n === 6611, 'unexpected generated result', res);
+    return res;
+  },
   // probe (where each step's scroll lands, how many feed pages loaded) follows
   // how real the layout is, so it's reported, not checked.
   scroll: async (page) => {
